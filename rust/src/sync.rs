@@ -210,6 +210,11 @@ pub struct Sync {
     /// Locally merged snapshots whose pull-merge-push round has not yet been
     /// accepted by the peer. A failed push must not become the next merge base.
     pending_shadows: HashMap<String, SyncSnapshot>,
+    /// Whether the engine's first pump has run the startup reconciliation —
+    /// one full pull-merge-push with every dialable peer right after start,
+    /// so a device that was down when its peer wrote something finds out in
+    /// seconds, not at the end of the first reconciliation minute.
+    startup_synced: bool,
 }
 
 impl Sync {
@@ -239,6 +244,7 @@ impl Sync {
                 status: String::new(),
                 visible_online: HashSet::new(),
                 pending_shadows: HashMap::new(),
+                startup_synced: false,
             };
         }
         let (job_tx, jobs) = channel();
@@ -254,6 +260,7 @@ impl Sync {
             status: "已启动".to_string(),
             visible_online: HashSet::new(),
             pending_shadows: HashMap::new(),
+            startup_synced: false,
         }
     }
 
@@ -507,6 +514,10 @@ impl Session {
             p.last_seen = now;
             if ok {
                 p.last_sync = quire_core::services::sync::engine::now_rfc3339();
+                // The promotion path for a hello-only stranger: one successful
+                // round against the card it carried is the whole handshake
+                // this protocol has, so that is when the row becomes a peer.
+                p.paired = true;
             }
         }
         self.sync_set_peers(&peers)
@@ -1071,11 +1082,24 @@ impl Session {
                     self.sync_log_push(&device.name, true, "已加入").ok();
                     changed = true;
                 }
-                Job::Discovered { device, ip } => {
+                Job::Discovered { device, ip, via_hello } => {
                     // Hearing a device is the whole of admitting it (ADR-0029) —
                     // the same call the desktop's pump makes, so a device syncs
                     // with one shell or the other, never with only one of them.
+                    // A stranger that arrived *by hello* — the route a one-off
+                    // probe speaks too — starts unpaired: it earns its row one
+                    // successful round later (see `sync_note_synced`), and if
+                    // no round ever succeeds it evaporates on the engine's
+                    // unpaired TTL instead of squatting in the book forever.
                     let now = quire_core::services::sync::engine::now_unix();
+                    let known = self.sync_peers().iter().any(|p| p.id == device.id);
+                    let paired = if via_hello && !known {
+                        Some(false)
+                    } else if via_hello {
+                        None // keep whatever trust the row already earned
+                    } else {
+                        Some(true) // a repeated LAN announcement, as ADR-0029
+                    };
                     let was_recent = self
                         .sync_peers()
                         .into_iter()
@@ -1095,7 +1119,7 @@ impl Session {
                         &device.kind,
                         &ip,
                         device.port,
-                        Some(true),
+                        paired,
                     )
                     .ok();
                     if !was_recent {
@@ -1159,13 +1183,26 @@ impl Session {
             }
         }
 
+        // The book's dead rows leave on the next pump: two weeks of silence
+        // takes anything, a day takes a hello-only stranger that never earned
+        // a round. Saving only on change keeps a quiet book from rewriting
+        // itself every second.
+        let now = quire_core::services::sync::engine::now_unix();
+        {
+            let peers = self.sync_peers();
+            let pruned = quire_core::services::sync::engine::prune_peers(peers, now);
+            if pruned.len() != self.sync_peers().len() {
+                self.sync_set_peers(&pruned).ok();
+                changed = true;
+            }
+        }
+
         // The auto-sync clock: a fresh content write is pushed inside
         // [`WRITE_KICK_SECS`] of the last keystroke — that IS the real-time
         // promise — and otherwise one reconciliation round per
         // [`RECONCILE_SECS`] catches what a push missed (a peer that was
         // frozen when the change fired, a cooled-down failure, drift).
         let auto = self.sync_auto();
-        let now = quire_core::services::sync::engine::now_unix();
         let dirty = self.dirty_at.get();
         let write_due = dirty > 0 && now.saturating_sub(dirty) >= WRITE_KICK_SECS;
         let due = match self.sync.as_ref() {
@@ -1185,10 +1222,17 @@ impl Session {
             // A settled write goes to every address the book holds — the push
             // this side owes the peer does not depend on the peer having spoken
             // recently, and a filtered broadcast leaves the address fresh in the
-            // book while the device sits right there. The reconciliation keeps
-            // the announcing window.
+            // book while the device sits right there. What it *does* skip now is
+            // the book's dead rows — `auto_round_eligible` — because a week-gone
+            // address is a guess about an address DHCP may have reassigned, and
+            // every dead dial held the round's tail (the engine's rounds now run
+            // peers in parallel, so the cost of one bad row is its own thread,
+            // not the queue). The reconciliation keeps the announcing window.
             let peers = if was_write {
                 self.peers_with_an_address()
+                    .into_iter()
+                    .filter(|p| quire_core::services::sync::engine::auto_round_eligible(p, now))
+                    .collect::<Vec<_>>()
             } else {
                 self.peers_due_for_a_round().0
             };
@@ -1216,6 +1260,32 @@ impl Session {
                         self.sync_send(Cmd::SyncWith(p)).ok();
                     }
                 }
+            }
+        }
+
+        // The startup reconciliation: the engine's first pump does one full
+        // pull-merge-push with every dialable peer, right now. A restart used
+        // to wait out the reconciliation minute before it pulled what the
+        // world wrote while this device was down — measured at ~54 seconds on
+        // the desktop-phone matrix — when finding that out is the whole point
+        // of a restart. Gated on auto like every other round; a manual-only
+        // user still has 刷新.
+        let startup_due = matches!(
+            self.sync.as_ref(),
+            Some(s) if s.running() && auto && !s.startup_synced && s.pending_syncs.is_empty()
+        );
+        if startup_due {
+            if let Some(s) = self.sync.as_mut() {
+                s.startup_synced = true;
+            }
+            let targets: Vec<_> = self
+                .peers_with_an_address()
+                .into_iter()
+                .filter(|p| quire_core::services::sync::engine::auto_round_eligible(p, now))
+                .collect();
+            for mut p in targets {
+                mark_outbound(&mut p);
+                self.sync_send(Cmd::SyncWith(p)).ok();
             }
         }
 
@@ -2017,7 +2087,22 @@ mod tests {
             .sync_note_device("dev-heard", "Tablet", "android", "192.168.1.8", 5878, Some(true))
             .expect("record the peer");
 
-        // Nothing due: the write is fresh (inside the kick window) and the
+        // The engine's first pump runs the startup reconciliation — one full
+        // round with every dialable peer — so the queue carries dev-heard
+        // before the write's own clock has any say. Consume it, and silence
+        // the arrival window the way a real first minute would have.
+        session.sync_pump();
+        assert!(
+            session.sync.as_ref().unwrap().pending_syncs.contains("dev-heard"),
+            "the startup reconciliation dials the book on the engine's first pump"
+        );
+        if let Some(s) = session.sync.as_mut() {
+            s.pending_syncs.clear();
+            s.busy = false;
+            s.startup_synced = true;
+        }
+
+        // Nothing else due: the write is fresh (inside the kick window) and the
         // reconciliation minute has not run — the pump queues no round.
         let now = quire_core::services::sync::engine::now_unix();
         session.sync.as_mut().unwrap().last_auto = now;
