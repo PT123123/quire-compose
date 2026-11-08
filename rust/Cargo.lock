@@ -358,7 +358,7 @@ dependencies = [
 [[package]]
 name = "quire-core"
 version = "0.1.0"
-source = "git+https://github.com/PT123123/quire-core.git?rev=0b081f0381b2dabd0f610701879618ab28c2818e#0b081f0381b2dabd0f610701879618ab28c2818e"
+source = "git+https://github.com/PT123123/quire-core.git?rev=3e8878e13ddbbee64cb56499b8acb90aafa8174a#3e8878e13ddbbee64cb56499b8acb90aafa8174a"
 dependencies = [
  "image",
  "rusqlite",
