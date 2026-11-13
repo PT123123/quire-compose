@@ -155,12 +155,17 @@ private fun Shell(view: View, vm: QuireViewModel) {
     BackHandler(
         enabled = area != Area.Notes ||
             vm.orgNoteSel >= 0 ||
+            vm.orgNoteEditing ||
             vm.orgCompose != QuireViewModel.Compose.Closed ||
             vm.orgSelecting,
     ) {
         when {
             vm.orgCompose != QuireViewModel.Compose.Closed -> vm.orgCloseComposer()
             vm.orgSelecting -> vm.orgStopSelecting()
+            // An edit in progress is the innermost page: the gesture leaves it
+            // before it leaves the note, so a half-typed body is not lost to a
+            // back meant for the keyboard.
+            area == Area.Notes && vm.orgNoteEditing -> vm.orgCancelNoteEdit()
             area == Area.Notes && vm.orgNoteSel >= 0 -> vm.orgCloseNote()
             area == Area.Tasks && organizerInDetail(vm) -> vm.orgSelectRow(-1)
             area == Area.Tasks -> area = Area.Notes
@@ -244,7 +249,14 @@ private fun Shell(view: View, vm: QuireViewModel) {
             },
             topBar = {
                 when (area) {
-                    Area.Notes -> NotesBar(vm = vm, onOpenDrawer = { scope.launch { drawerState.open() } })
+                    // A note is a page, so its own bar replaces the list's: search,
+                    // sort and the tag row have nothing to act on while one is
+                    // open. ←, 编辑 and the ⋯ ride there instead.
+                    Area.Notes -> if (vm.orgNoteSel >= 0) {
+                        NoteDetailBar(vm = vm)
+                    } else {
+                        NotesBar(vm = vm, onOpenDrawer = { scope.launch { drawerState.open() } })
+                    }
                     Area.Tasks -> TasksBar(vm = vm, onOpenDrawer = { scope.launch { drawerState.open() } })
                     Area.Settings -> SettingsBar(onOpenDrawer = { scope.launch { drawerState.open() } })
                     Area.Pages -> TopBar(

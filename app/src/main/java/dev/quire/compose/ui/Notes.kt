@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,7 +36,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +47,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -117,7 +133,7 @@ internal fun NoteCardView(
             .background(if (selected || lit) colors.surfaceSelected else colors.card)
             .border(
                 1.dp,
-                if (selected || lit) colors.accent else colors.cardBorder,
+                if (selected || lit) colors.accent else colors.plateBorder,
                 RoundedCornerShape(12.dp),
             )
             .then(gesture)
@@ -210,90 +226,295 @@ private fun ParentPreviewRow(ref: Long, preview: (Long) -> String?, onOpen: (Lon
     }
 }
 
-/** The note's own page: its header, its body, its replies, and the way out. */
+/**
+ * The note page's own bar, in place of 收件箱's toolbar.
+ *
+ * A note is a page, not a filtered list: search, sort and the tag row have
+ * nothing to act on once one is open, so the list's bar is replaced rather than
+ * kept above the page. What rides here is ←, the page's name, 编辑 (or
+ * 取消/完成 while the body is a field), and the ⋯ menu — which is where 置顶
+ * lives, because a word button for one verb crowded the two that are always
+ * there.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteDetailPage(row: OrgModel.NoteRow, catalog: OrgCatalog, vm: QuireViewModel) {
+fun NoteDetailBar(vm: QuireViewModel) {
     val colors = LocalQuireColors.current
-    // 详细信息 rides in only on the arrival that asked for it: the menu's
-    // 详细信息 opens the page with the sheet up (ADR-0031), 详情 with it down,
-    // and every [QuireViewModel.orgSelectNote] writes the flag — so a jump to
-    // another row from this page cannot inherit the sheet the arrival before it
-    // asked for. From here on the ⋯ owns the sheet, as it always did.
-    var detailsOpen by remember(row.id) { mutableStateOf(vm.orgNoteDetailsOpen) }
-    val comments = remember(catalog, row.id) { OrgModel.comments(catalog, row.id) }
-    val preview: (Long) -> String? = { id -> OrgModel.parentPreview(catalog, id) }
+    val catalog = vm.view?.org ?: OrgCatalog.Empty
+    val row = remember(catalog, vm.orgNoteSel) { OrgModel.noteDetail(catalog, vm.orgNoteSel) }
+    var menuOpen by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            IconButton(onClick = vm::orgCloseNote) {
+    TopAppBar(
+        title = {
+            Text(
+                text = if (row?.ref != null) "评论" else "笔记",
+                style = QuireType.ui.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+        },
+        navigationIcon = {
+            // Back leaves the edit first: half a sentence edited in place should
+            // not be thrown away by a gesture aimed at the keyboard.
+            IconButton(onClick = { if (vm.orgNoteEditing) vm.orgCancelNoteEdit() else vm.orgCloseNote() }) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "返回",
                     tint = colors.textSecondary,
                 )
             }
-            Text(
-                text = if (row.ref != null) "评论" else "笔记",
-                style = QuireType.h3,
-                color = colors.textPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            // **置顶 as a word, not a star.** The ⋯ menu's 置顶 is gone (the menu
-            // is now the two verbs that have no other door), so this button is
-            // the only one on the note's own page — and a five-pointed star
-            // reads as 收藏 to anyone who has used any other app, which is a
-            // different thing entirely and one this library does not have. The
-            // label says which one it is; the pin glyph is the shape the action
-            // actually has.
-            TextButton(onClick = { vm.orgToggleNotePinned(row.id, !row.pinned) }) {
-                Text(
-                    text = if (row.pinned) "取消置顶" else "置顶",
-                    color = if (row.pinned) colors.accentText else colors.textSecondary,
-                )
+        },
+        actions = {
+            if (vm.orgNoteEditing) {
+                TextButton(onClick = vm::orgCancelNoteEdit) {
+                    Text("取消", color = colors.textSecondary)
+                }
+                TextButton(onClick = vm::orgCommitNoteEdit) {
+                    Text("完成", color = colors.accentText)
+                }
+            } else {
+                TextButton(onClick = vm::orgBeginNoteEdit) {
+                    Text("编辑", color = colors.accentText)
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = colors.textSecondary)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        row?.let { note ->
+                            DropdownMenuItem(
+                                text = { Text(if (note.pinned) "取消置顶" else "置顶") },
+                                onClick = {
+                                    menuOpen = false
+                                    vm.orgToggleNotePinned(note.id, !note.pinned)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("详细信息") },
+                                onClick = {
+                                    menuOpen = false
+                                    vm.orgOpenNoteDetails()
+                                },
+                            )
+                        }
+                    }
+                }
             }
-            IconButton(onClick = { detailsOpen = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = colors.textSecondary)
-            }
-        }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = colors.background,
+            titleContentColor = colors.textPrimary,
+        ),
+    )
+}
 
+/**
+ * The note's own page: when it was written, its text on a plate, its replies.
+ *
+ * The body used to sit straight on the page in the page's own ink, with no edge
+ * between the two — so the note read as part of the chrome, and the chrome
+ * (＋ 评论, the tag row) read as part of the note. It now has a plate: the card's
+ * translucent fill and a hairline solved per theme to clear 2.2:1 against the
+ * page (`ADR-0036`), the same shape the 编辑 field takes so the page does not
+ * reflow when the mode changes.
+ *
+ * The times used to live only in 详细信息, behind ⋯ and a tap. A page that shows
+ * someone's sentences but cannot answer「这是什么时候写的」is half a page.
+ */
+@Composable
+fun NoteDetailPage(row: OrgModel.NoteRow, catalog: OrgCatalog, vm: QuireViewModel) {
+    val note = catalog.notes.firstOrNull { it.id == row.id }
+    val comments = remember(catalog, row.id) { OrgModel.comments(catalog, row.id) }
+    val preview: (Long) -> String? = { id -> OrgModel.parentPreview(catalog, id) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
         // A reply says what it answers, here as on the card.
         row.ref?.let { ref ->
             ParentPreviewRow(ref = ref, preview = preview, onOpen = { vm.orgSelectNote(it) })
         }
 
-        // This is a reading page: editing here makes an accidental tap mutate
-        // the note. Keep the body selectable for copying without exposing an
-        // editor or committing changes from this screen.
-        SelectionContainer {
-            Text(
-                text = row.content.ifEmpty { "（空白笔记）" },
-                style = QuireType.body,
-                color = colors.textPrimary,
-                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
-            )
-        }
+        NoteMetaBlock(
+            created = note?.created,
+            edited = note?.edited,
+            pinned = row.pinned,
+            length = (note?.body?.ifEmpty { note.title } ?: "").length,
+        )
 
-        if (row.tags.isNotEmpty()) {
-            Text(
-                text = row.tags.joinToString("  ") { OrgModel.tagLabel(it) },
-                style = QuireType.caption,
-                color = colors.accentText,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        if (vm.orgNoteEditing) {
+            NoteBodyEditor(row = row, vm = vm)
+        } else {
+            NoteBodyPlate(row = row)
         }
 
         NoteCommentsSection(parent = row.id, comments = comments, vm = vm)
     }
 
-    if (detailsOpen) {
-        NoteDetailsSheet(row = row, catalog = catalog, onDismiss = { detailsOpen = false })
+    if (vm.orgNoteDetailsOpen) {
+        NoteDetailsSheet(row = row, catalog = catalog, onDismiss = vm::orgCloseNoteDetails)
+    }
+}
+
+/**
+ * 修改 / 创建, and the two facts that qualify them.
+ *
+ * The label column is the 详细信息 sheet's idiom, so a fact on the page and the
+ * same fact in the sheet are the same shape — and it is a *natural* width, not a
+ * fixed one: this device runs the system font at 1.45, which makes 12sp「修改」
+ * measure 35.dp, and a 32.dp column clipped it to「修」. Both labels are two
+ * characters, so the column lines up on its own.
+ *
+ * The relative age is not here: the card in the list already says「24 分钟前」,
+ * and the page is where you go when that is not precise enough. It also has to
+ * fit — at this device's 1.45 font scale「修改 2026-11-13 02:14 · 24 分钟前 47 字」
+ * measures past the row and came out as「24 分…」, a timestamp with a piece of it
+ * bitten off.
+ *
+ * 创建 is drawn only when it differs from 修改.
+ *
+ * 置顶 is a word, in the accent: the list already strikes that note (ADR-0031),
+ * and a page that is pinned but says nothing is a page whose ordering the reader
+ * cannot explain.
+ */
+@Composable
+private fun NoteMetaBlock(
+    created: Long?,
+    edited: Long?,
+    pinned: Boolean,
+    length: Int,
+) {
+    val colors = LocalQuireColors.current
+    val born = created != null && edited != null && created != edited
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            MetaLabel("修改")
+            Text(
+                text = instant(edited),
+                style = QuireType.ui,
+                color = colors.textSecondary,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (pinned) {
+                Text("置顶", style = QuireType.caption, color = colors.accentText, maxLines = 1)
+            }
+            Text("$length 字", style = QuireType.caption, color = colors.textMuted, maxLines = 1)
+        }
+        if (born) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                MetaLabel("创建")
+                Text(
+                    text = instant(created),
+                    style = QuireType.ui,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetaLabel(text: String) {
+    val colors = LocalQuireColors.current
+    Text(text, style = QuireType.caption, color = colors.textMuted, maxLines = 1)
+}
+
+/**
+ * The note's text, on a plate.
+ *
+ * Reading state only: the body stays selectable for copying, and the editor is a
+ * mode rather than the default, so a stray tap cannot mutate the note.
+ */
+@Composable
+private fun NoteBodyPlate(row: OrgModel.NoteRow) {
+    val colors = LocalQuireColors.current
+    val empty = row.content.isEmpty()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.lg))
+            .background(colors.card)
+            .border(1.dp, colors.plateBorder, RoundedCornerShape(Radius.lg))
+            .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        SelectionContainer {
+            Text(
+                text = row.content.ifEmpty { "（空白笔记）" },
+                style = QuireType.body,
+                color = if (empty) colors.textMuted else colors.textPrimary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (row.tags.isNotEmpty()) {
+            HorizontalDivider(color = colors.divider)
+            Text(
+                text = row.tags.joinToString("  ") { OrgModel.tagLabel(it) },
+                style = QuireType.caption.copy(fontSize = 13.sp),
+                color = colors.accentText,
+            )
+        }
+    }
+}
+
+/**
+ * The note's body while 编辑 is on: the same field the capture sheet draws,
+ * seeded with the note, with the markdown keys under it.
+ *
+ * The field is the reading plate with a caret in it — same radius, same fill,
+ * same hairline — so switching modes moves the border not at all.
+ *
+ * The text is local while it is being typed and mirrored into the view model on
+ * every keystroke, so 完成 on the bar reads the last character even though the
+ * commit button lives outside this composable.
+ */
+@Composable
+private fun NoteBodyEditor(row: OrgModel.NoteRow, vm: QuireViewModel) {
+    val colors = LocalQuireColors.current
+    val focus = remember { FocusRequester() }
+    var field by remember(row.id, vm.orgNoteEditing) {
+        mutableStateOf(TextFieldValue(vm.orgNoteEditDraft, TextRange(vm.orgNoteEditDraft.length)))
+    }
+    LaunchedEffect(field.text) { vm.orgSetNoteEditDraft(field.text) }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        BasicTextField(
+            value = field,
+            onValueChange = { field = it },
+            textStyle = QuireType.body.copy(color = colors.textPrimary),
+            cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = KeyboardOptions(
+                imeAction = ImeAction.Default,
+                capitalization = KeyboardCapitalization.Sentences,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 160.dp)
+                .focusRequester(focus)
+                .clip(RoundedCornerShape(Radius.lg))
+                .background(colors.card)
+                .border(1.dp, colors.plateBorder, RoundedCornerShape(Radius.lg))
+                .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.md),
+        )
+        MarkdownToolbar(field = field, onEdit = { field = it })
     }
 }
 
@@ -313,6 +534,7 @@ private fun NoteCommentsSection(
 ) {
     val colors = LocalQuireColors.current
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(bottom = Spacing.xxs))
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -330,11 +552,11 @@ private fun NoteCommentsSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.sm))
+                    .clip(RoundedCornerShape(Radius.md))
                     .background(colors.card)
-                    .border(1.dp, colors.cardBorder, RoundedCornerShape(Radius.sm))
+                    .border(1.dp, colors.plateBorder, RoundedCornerShape(Radius.md))
                     .clickable { vm.orgSelectNote(comment.id) }
-                    .padding(start = Spacing.sm, end = 4.dp, top = Spacing.sm, bottom = Spacing.sm),
+                    .padding(start = Spacing.md, end = 4.dp, top = Spacing.sm, bottom = Spacing.sm),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(

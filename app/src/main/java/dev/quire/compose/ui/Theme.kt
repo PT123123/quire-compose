@@ -15,6 +15,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * One row of ActivityWatch's theme table — `aw-qtui/src/theme.h`'s `kThemes[]`,
@@ -150,6 +153,64 @@ fun resolveTheme(id: String, systemDark: Boolean): ThemePalette = when (id) {
 }
 
 /**
+ * WCAG's contrast ratio between two colours.
+ *
+ * Public because the plate's edge is a *measured* property, not a taste: a line
+ * that is "a little lighter than the page" is invisible, and the only way to tell
+ * the two apart is to divide their luminances and look at the number.
+ * `PlateContrastTest` reads these against every theme in [ThemeCatalog].
+ */
+fun contrastRatio(a: Color, b: Color): Double {
+    val la = luminance(a)
+    val lb = luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+/** [this] laid over [bg] at its own alpha — what a translucent token paints. */
+fun Color.over(bg: Color): Color {
+    val a = alpha
+    return Color(
+        red = red * a + bg.red * (1f - a),
+        green = green * a + bg.green * (1f - a),
+        blue = blue * a + bg.blue * (1f - a),
+        alpha = 1f,
+    )
+}
+
+private fun luminance(c: Color): Double {
+    fun channel(v: Float): Double {
+        val s = v.toDouble()
+        return if (s <= 0.03928) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+    }
+    return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
+}
+
+/**
+ * The lightest `bg → fg` blend whose line clears [minRatio]:1 against **both**
+ * stops of the page ramp, found by bisection.
+ *
+ * Solved rather than tabulated for the reason [accentSoft] is derived rather than
+ * typed: a theme added to [ThemeCatalog] then gets an edge without anyone
+ * remembering to hand-pick one, and the two kinds of theme get their own weight
+ * from their own ink — 明亮 needs 38% of its dark foreground toward the page,
+ * 暗夜蓝 is happy with 27% of its near-white.
+ */
+private fun plateBorderFor(p: ThemePalette, minRatio: Double = 2.2): Color {
+    fun clears(fraction: Float) =
+        contrastRatio(lerp(p.bg, p.fg, fraction), p.bg) >= minRatio &&
+            contrastRatio(lerp(p.bg, p.fg, fraction), p.grad2) >= minRatio
+
+    var lo = 0f
+    var hi = 1f
+    if (!clears(hi)) return p.fg
+    while (hi - lo > 1e-3f) {
+        val mid = (lo + hi) / 2f
+        if (clears(mid)) hi = mid else lo = mid
+    }
+    return lerp(p.bg, p.fg, hi)
+}
+
+/**
  * The semantic palette the whole UI reads, derived from one catalog row. This is
  * the Kotlin half of `ui/Colors.slint`'s derivation and follows it token for
  * token: `accent-soft`/`accent-text` are tints of the theme's own accent over
@@ -166,6 +227,7 @@ fun colorsFor(p: ThemePalette): QuireColors = QuireColors(
     surfaceSelected = lerp(p.bgElev2, p.accent, 0.22f),
     card = if (p.light) Color(0x0F000000) else Color(0x14FFFFFF),
     cardBorder = if (p.light) Color(0x14000000) else Color(0x1FFFFFFF),
+    plateBorder = plateBorderFor(p),
     codeBackground = lerp(p.bg, Color.Black, if (p.light) 0.03f else 0.35f),
     textPrimary = p.fg,
     textSecondary = lerp(p.fg, p.fgMuted, 0.55f),
@@ -209,6 +271,15 @@ data class QuireColors(
      */
     val card: Color,
     val cardBorder: Color,
+    /**
+     * The hairline that actually reads as an edge. [cardBorder] is 12% white
+     * (8% black on 明亮); measured over the plate it sits on, that lands at
+     * 1.35:1 against 明亮's page and 1.72–1.84:1 against the dark ones — a line
+     * that is not there, so a plate drawn with it is the page with a smudge on
+     * it. This is the same overlay's ink solved per theme for 2.2:1 against both
+     * stops of the page ramp (`ADR-0036`), so a plate is a plate on every theme.
+     */
+    val plateBorder: Color,
     val codeBackground: Color,
     val textPrimary: Color,
     val textSecondary: Color,

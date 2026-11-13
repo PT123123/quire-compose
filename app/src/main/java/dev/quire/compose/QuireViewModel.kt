@@ -385,6 +385,18 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     var orgNoteDetailsOpen by mutableStateOf(false)
         private set
 
+    /**
+     * The open note's edit mode. Owned here rather than by the page for the same
+     * reason [orgNoteSel] is: the top bar's 编辑/完成 buttons live in the shell,
+     * and a turn of the tablet must not silently drop half a sentence.
+     */
+    var orgNoteEditing by mutableStateOf(false)
+        private set
+
+    /** The text being edited, written on every keystroke like the composer's draft. */
+    var orgNoteEditDraft by mutableStateOf("")
+        private set
+
     /** The capture sheet's state, and the text in it. */
     var orgCompose by mutableStateOf<Compose>(Compose.Closed)
         private set
@@ -465,6 +477,8 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
         orgNoteSel = -1
         orgNoteLit = -1
         orgNoteDetailsOpen = false
+        orgNoteEditing = false
+        orgNoteEditDraft = ""
         // A selection does not cross destinations: the ids a page picked mean
         // nothing to the other one.
         orgSelecting = false
@@ -707,6 +721,8 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     fun orgSelectNote(id: Long, details: Boolean = false) {
         orgNoteSel = id
         orgNoteDetailsOpen = details
+        orgNoteEditing = false
+        orgNoteEditDraft = ""
         orgNoteMenu = null
     }
 
@@ -749,6 +765,42 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     fun orgCloseNote() {
         orgNoteSel = -1
         orgNoteLit = -1
+        orgNoteDetailsOpen = false
+        orgNoteEditing = false
+        orgNoteEditDraft = ""
+    }
+
+    /** 编辑 on the note's own bar: the body becomes a field, seeded from the note. */
+    fun orgBeginNoteEdit() {
+        val note = view?.org?.notes?.firstOrNull { it.id == orgNoteSel } ?: return
+        orgNoteEditDraft = note.body.ifEmpty { note.title }
+        orgNoteEditing = true
+    }
+
+    fun orgSetNoteEditDraft(text: String) {
+        orgNoteEditDraft = text
+    }
+
+    /** 取消: the draft is dropped and the note is left as it was. */
+    fun orgCancelNoteEdit() {
+        orgNoteEditing = false
+        orgNoteEditDraft = ""
+    }
+
+    /** 完成: one command, so the edit is one press of 撤销 away like any other write. */
+    fun orgCommitNoteEdit() {
+        val id = orgNoteSel
+        val body = orgNoteEditDraft.trim()
+        orgNoteEditing = false
+        orgNoteEditDraft = ""
+        if (id >= 0 && body.isNotEmpty()) orgNoteContent(id, body)
+    }
+
+    fun orgOpenNoteDetails() {
+        orgNoteDetailsOpen = true
+    }
+
+    fun orgCloseNoteDetails() {
         orgNoteDetailsOpen = false
     }
 

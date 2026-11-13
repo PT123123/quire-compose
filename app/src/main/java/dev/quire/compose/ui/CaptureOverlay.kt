@@ -238,7 +238,7 @@ fun CaptureOverlay(vm: QuireViewModel, onDismiss: () -> Unit) {
 
 /** The five keys, in the reference app's order, in a scrolling row. */
 @Composable
-private fun MarkdownToolbar(
+internal fun MarkdownToolbar(
     field: TextFieldValue,
     onEdit: (TextFieldValue) -> Unit,
     modifier: Modifier = Modifier,
