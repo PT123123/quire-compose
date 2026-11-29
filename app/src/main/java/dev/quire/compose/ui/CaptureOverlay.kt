@@ -211,9 +211,21 @@ fun CaptureOverlay(vm: QuireViewModel, onDismiss: () -> Unit) {
                             val text = field.text.trim()
                             if (text.isNotEmpty()) {
                                 when (val t = target) {
-                                    QuireViewModel.Compose.NewNote -> vm.orgAddNote(text)
-                                    QuireViewModel.Compose.NewTask -> vm.orgComposeTask(text)
-                                    is QuireViewModel.Compose.Comment -> vm.orgComment(t.parent, text)
+                                    QuireViewModel.Compose.NewNote -> {
+                                        vm.orgAddNote(text)
+                                        // The receipt is the desktop's own toast, ported:
+                                        // the overlay closes and the page says what
+                                        // happened to what was just written.
+                                        vm.flashSent("已发送 · 笔记已保存到列表")
+                                    }
+                                    QuireViewModel.Compose.NewTask -> {
+                                        vm.orgComposeTask(text)
+                                        vm.flashSent("已发送 · 任务已添加")
+                                    }
+                                    is QuireViewModel.Compose.Comment -> {
+                                        vm.orgComment(t.parent, text)
+                                        vm.flashSent("已发送 · 评论已添加")
+                                    }
                                     // Unreachable: the overlay is not composed for Closed.
                                     QuireViewModel.Compose.Closed -> Unit
                                 }

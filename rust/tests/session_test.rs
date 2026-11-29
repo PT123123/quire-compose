@@ -213,6 +213,15 @@ fn the_last_page_opened_is_the_one_that_reopens() {
 }
 
 #[test]
+fn a_fresh_library_opens_in_midnight() {
+    // 暗夜蓝 is the default on both sides of the bridge: the shell's first
+    // frame uses it before the library answers, so a library with no `theme`
+    // row must agree rather than snapping to whatever the device's scheme is.
+    let mut h = Harness::new("default-theme");
+    assert_eq!(h.view()["theme"], "midnight");
+}
+
+#[test]
 fn favorites_and_the_theme_are_persisted() {
     let mut h = Harness::new("settings");
     let page = h.ok(r#"{"op":"createPage","title":"starred"}"#)["activePage"]

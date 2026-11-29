@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -346,7 +348,7 @@ fun NoteDetailPage(row: OrgModel.NoteRow, catalog: OrgCatalog, vm: QuireViewMode
         if (vm.orgNoteEditing) {
             NoteBodyEditor(row = row, vm = vm)
         } else {
-            NoteBodyPlate(row = row)
+            NoteBodyPlate(row = row, onEdit = vm::orgBeginNoteEdit)
         }
 
         NoteCommentsSection(parent = row.id, comments = comments, vm = vm)
@@ -439,16 +441,22 @@ private fun MetaLabel(text: String) {
 /**
  * The note's text, on a plate.
  *
- * Reading state only: the body stays selectable for copying, and the editor is a
- * mode rather than the default, so a stray tap cannot mutate the note.
+ * Reading state by default: the body stays selectable for copying, and the
+ * editor is a mode rather than the default, so a stray tap cannot mutate the
+ * note. A **double** tap is the shortcut to 编辑 — the same second tap the list
+ * uses to open 详情, now on the page itself. Only the double tap is claimed;
+ * single taps and long presses still belong to text selection.
  */
 @Composable
-private fun NoteBodyPlate(row: OrgModel.NoteRow) {
+private fun NoteBodyPlate(row: OrgModel.NoteRow, onEdit: () -> Unit) {
     val colors = LocalQuireColors.current
     val empty = row.content.isEmpty()
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .pointerInput(row.id) {
+                detectTapGestures(onDoubleTap = { onEdit() })
+            }
             .clip(RoundedCornerShape(Radius.lg))
             .background(colors.card)
             .border(1.dp, colors.plateBorder, RoundedCornerShape(Radius.lg))

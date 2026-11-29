@@ -1,6 +1,7 @@
 package dev.quire.compose.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.quire.compose.QuireViewModel
 import dev.quire.compose.bridge.View
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -56,11 +60,13 @@ import kotlinx.coroutines.launch
  *
  * The theme wraps everything including the startup screen, so a library that
  * fails to open still opens in the user's own colours instead of a flash of
- * Material purple.
+ * Material purple. Before the library answers, the first frame is 暗夜蓝 —
+ * the same default a fresh library is opened in — rather than `system`, which
+ * would paint a light-mode phone 明亮 for a frame before the stored theme lands.
  */
 @Composable
 fun QuireApp(vm: QuireViewModel) {
-    QuireTheme(theme = vm.view?.theme ?: "system") {
+    QuireTheme(theme = vm.view?.theme ?: "midnight") {
         val palette = LocalThemePalette.current
         // The window is painted on the theme's own ramp (`Colors.page` on the
         // desktop). The Scaffold and the page bodies stay transparent so the
@@ -287,6 +293,11 @@ private fun Shell(view: View, vm: QuireViewModel) {
         CaptureOverlay(vm = vm, onDismiss = vm::orgCloseComposer)
     }
 
+    // The ➤'s receipt: a sibling over the shell, the same layer the capture
+    // overlay sits on. Not a snackbar on purpose — the one host is the 撤销 bar's,
+    // and a receipt showing through it would cut an `Indefinite` offer short.
+    vm.flash?.let { flash -> SentToast(flash, onDone = vm::clearFlash) }
+
     // The 撤销 bar. One host draws one bar, so the newest action owns it: a delete
     // still waiting out its window (nothing has been sent yet) or a tick that is
     // already written and is offered back — [QuireViewModel.undoBar] picks between
@@ -368,6 +379,53 @@ private fun Shell(view: View, vm: QuireViewModel) {
         LaunchedEffect(deleteFor) { deleteFor = null }
     }
 
+}
+
+/** How long the ➤'s receipt stays up — long enough to read, shorter than a 撤销's offer. */
+private val FLASH_MS = 3_000L
+
+/**
+ * The sent toast: a small plate over the page saying what the ➤ just did — the
+ * desktop shell's own toast, ported. It reads as a receipt and not another row
+ * because of three shapes: a ✓ in the theme's own accent, the plate the app
+ * draws its chrome on ([QuireColors.sidebar] with [QuireColors.plateBorder]'s
+ * edge), and a self-lowering clock — what it reports is already written when it
+ * appears, so there is nothing to tap and nothing to wait for.
+ *
+ * It takes no pointer input, so a tap meant for what is under it lands there;
+ * and the effect is keyed on the flash's token, so a second ➤ re-raises a
+ * receipt a first ➤ just lowered.
+ */
+@Composable
+private fun SentToast(flash: QuireViewModel.Flash, onDone: () -> Unit) {
+    val colors = LocalQuireColors.current
+    LaunchedEffect(flash.token) {
+        delay(FLASH_MS)
+        onDone()
+    }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Surface(
+            modifier = Modifier.padding(bottom = 72.dp),
+            shape = RoundedCornerShape(Radius.md),
+            color = colors.sidebar,
+            border = BorderStroke(1.dp, colors.plateBorder),
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = colors.accentText,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(flash.message, style = QuireType.ui, color = colors.textPrimary)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

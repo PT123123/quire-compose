@@ -35,6 +35,9 @@ class PlateContrastTest {
     /** The meta line's ink on the page. */
     private val secondaryInkOnPage = 3.0
 
+    /** The helper ink — a placeholder, a toolbar key — a reader must actually read. */
+    private val mutedInkOnPage = 4.5
+
     private fun fail(theme: String, fact: String, ratio: Double, floor: Double): String =
         "$theme — $fact = ${"%.2f".format(ratio)}:1, needs $floor:1"
 
@@ -81,6 +84,56 @@ class PlateContrastTest {
                 "${p.id} — cardBorder vs page = ${"%.2f".format(ratio)}:1; it now clears the edge floor, " +
                     "so plateBorder is redundant",
                 ratio < edgeAgainstPage,
+            )
+        }
+    }
+
+    /**
+     * The helper ink clears the reading floor on every theme, both stops of the
+     * ramp — the composer's placeholder and the capture toolbar's keys are
+     * muted ink a reader must actually read, and on 翡翠绿's own green the raw
+     * catalog row sat at 4.1:1, under the floor.
+     */
+    @Test
+    fun muted_ink_clears_the_reading_floor_on_every_theme() {
+        for (p in ThemeCatalog) {
+            val c = colorsFor(p)
+            val againstPage = contrastRatio(c.textMuted, c.background)
+            assertTrue(
+                fail(p.id, "textMuted vs page", againstPage, mutedInkOnPage),
+                againstPage >= mutedInkOnPage,
+            )
+            val againstRamp = contrastRatio(c.textMuted, p.grad2)
+            assertTrue(
+                fail(p.id, "textMuted vs ramp bottom", againstRamp, mutedInkOnPage),
+                againstRamp >= mutedInkOnPage,
+            )
+        }
+    }
+
+    /**
+     * The lift is earned only where the raw row fails: the ten themes whose
+     * `fg-muted` already clears the floor keep their catalog ink untouched, and
+     * the solver's step stays a step — muted never crosses [textSecondary]'s
+     * weight, or the hierarchy it carries inverts.
+     */
+    @Test
+    fun the_muted_lift_leaves_passing_themes_untouched() {
+        for (p in ThemeCatalog) {
+            val c = colorsFor(p)
+            val raw = contrastRatio(p.fgMuted, p.bg)
+            if (raw >= mutedInkOnPage && contrastRatio(p.fgMuted, p.grad2) >= mutedInkOnPage) {
+                assertTrue(
+                    "${p.id} — muted was solved although the raw row clears the floor",
+                    c.textMuted == p.fgMuted,
+                )
+            }
+            val muted = contrastRatio(c.textMuted, c.background)
+            val secondary = contrastRatio(c.textSecondary, c.background)
+            assertTrue(
+                "${p.id} — muted ${"%.2f".format(muted)}:1 reads heavier than secondary " +
+                    "${"%.2f".format(secondary)}:1; the hierarchy inverted",
+                muted <= secondary,
             )
         }
     }

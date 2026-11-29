@@ -211,6 +211,34 @@ private fun plateBorderFor(p: ThemePalette, minRatio: Double = 2.2): Color {
 }
 
 /**
+ * The muted ink, solved the way [plateBorderFor] solves the edge: the catalog's
+ * raw `fg-muted` where it already clears [minRatio]:1 against **both** stops of
+ * the page ramp, else the lightest fg-muted → fg blend that does — and `fg`
+ * itself where even the full step falls short, which no catalog row reaches.
+ *
+ * Solved rather than typed for the same reason the edge is: 翡翠绿's muted sat
+ * at 4.1:1 on its own green, so the composer's placeholder and the toolbar keys
+ * washed out on exactly the themes whose page is a colour, while 明亮's muted
+ * cleared the floor by a hair the eye cannot see. The ten rows that already pass
+ * keep their raw ink and draw exactly what they drew before.
+ */
+private fun mutedFor(p: ThemePalette, minRatio: Double = 4.5): Color {
+    fun clears(fraction: Float) =
+        contrastRatio(lerp(p.fgMuted, p.fg, fraction), p.bg) >= minRatio &&
+            contrastRatio(lerp(p.fgMuted, p.fg, fraction), p.grad2) >= minRatio
+
+    if (clears(0f)) return p.fgMuted
+    var lo = 0f
+    var hi = 1f
+    if (!clears(hi)) return p.fg
+    while (hi - lo > 1e-3f) {
+        val mid = (lo + hi) / 2f
+        if (clears(mid)) hi = mid else lo = mid
+    }
+    return lerp(p.fgMuted, p.fg, hi)
+}
+
+/**
  * The semantic palette the whole UI reads, derived from one catalog row. This is
  * the Kotlin half of `ui/Colors.slint`'s derivation and follows it token for
  * token: `accent-soft`/`accent-text` are tints of the theme's own accent over
@@ -231,7 +259,7 @@ fun colorsFor(p: ThemePalette): QuireColors = QuireColors(
     codeBackground = lerp(p.bg, Color.Black, if (p.light) 0.03f else 0.35f),
     textPrimary = p.fg,
     textSecondary = lerp(p.fg, p.fgMuted, 0.55f),
-    textMuted = p.fgMuted,
+    textMuted = mutedFor(p),
     border = p.border,
     borderStrong = lerp(p.border, p.fg, 0.14f),
     divider = p.border,
@@ -283,6 +311,13 @@ data class QuireColors(
     val codeBackground: Color,
     val textPrimary: Color,
     val textSecondary: Color,
+    /**
+     * The helper ink — placeholders, toolbar keys, meta lines. Solved per theme
+     * ([mutedFor]) for 4.5:1 against both stops of the page ramp, because a
+     * reader must actually read it: the catalog's raw `fg-muted` fails the floor
+     * on the themes whose page is a colour (翡翠绿 4.1:1) and 明亮 misses it by
+     * a hair.
+     */
     val textMuted: Color,
     val border: Color,
     val borderStrong: Color,

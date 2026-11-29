@@ -1266,6 +1266,32 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
         for (id in pending.ids) act { bridge.orgTaskDone(id, !pending.done) }
     }
 
+    /**
+     * The ➤'s receipt — a toast the shell floats over the page for a moment:
+     * *已发送，笔记已保存到列表* and its like. Not a snackbar on purpose: the one
+     * host is the 撤销 bar's, and a receipt raising through it would cut an
+     * `Indefinite` offer short — the undoable action owns the bar whenever one is
+     * live, and the receipt waits for nobody. The `token` lets the same words
+     * show twice: a second ➤ must re-raise a toast a first ➤ just lowered, and
+     * equal strings would not re-run an effect keyed on the message alone.
+     */
+    data class Flash(val token: Long, val message: String)
+
+    var flash by mutableStateOf<Flash?>(null)
+        private set
+
+    private var flashToken = 0L
+
+    /** Raise the receipt. */
+    fun flashSent(message: String) {
+        flash = Flash(token = ++flashToken, message = message)
+    }
+
+    /** The toast's own clock ran out: take the state down so the next ➤ re-fires. */
+    fun clearFlash() {
+        flash = null
+    }
+
     // ─── the plumbing ───────────────────────────────────────────────────────
 
     /**
