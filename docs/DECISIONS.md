@@ -4,6 +4,27 @@ Architecture Decision Records for the Compose shell. Format: decision →
 context → consequences. Newest first. Numbering is per repository, so these
 numbers have nothing to do with the desktop shell's or the core's.
 
+## ADR-0038 · 先关速记窗口，再弹「已发送」
+
+➤ 的小票原本在按下的那一瞬间就升起来：写入、弹小票、清草稿、关窗口，四件事在同一次点击里做完，于是在下一帧里
+小票和窗口一起消失——小票浮在一块正要走的遮罩上，还没退场的键盘压着它下半截。读的人看到的是「底下露出半块牌子」，
+而不是「刚才那条笔记进列表了」。
+
+**先关窗口，再弹小票。** 顺序是产品的：➤ 关掉速记窗口，窗口带走键盘，页面安静下来，小票才在这之后升起。所以小票
+由窗口挂起（`StagedReceipt.stage`），由外壳在窗口关掉之后取走（`StagedReceipt.take`）——闸门在闸门自己身上，
+不在调用点上，「窗口还开着时取不到」这条规则只有一处，两边不会跑偏。
+
+**键盘也等。** 键盘的 inset 是键盘自己的实话：它归零，键盘才算走。等待是有界的（600ms），所以一台不肯走的键盘
+只能让小票晚一点出现，不能把它吃掉。
+
+后果：
+
+- `StagedReceipt` 是纯模型，JVM 单测直接测它：窗口还开着时取不到、取过一次就不再有、第二次 ➤ 换掉上一张小票
+  （`app/src/test/java/dev/quire/compose/ui/StagedReceiptTest.kt`）。
+- 桌面端是同一个道理：小票落在主窗口上，从不画在正在关的那个弹窗里；弹窗自己另有一块小票，读够了才关。
+  这一版把这个顺序补到手机这一侧。
+- 撤销浮条不受影响：小票不是 snackbar，两者的宿主不同（ADR-0033）。
+
 ## ADR-0037 · 笔记详情页有一块盘子，时间写在脸上
 
 详情页原来把正文直接铺在页面底色上、用的就是页面自己的墨色：读者要自己判断哪一句是那个人的话、哪一句是这个

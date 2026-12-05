@@ -214,21 +214,28 @@ fun CaptureOverlay(vm: QuireViewModel, onDismiss: () -> Unit) {
                                     QuireViewModel.Compose.NewNote -> {
                                         vm.orgAddNote(text)
                                         // The receipt is the desktop's own toast, ported:
-                                        // the overlay closes and the page says what
-                                        // happened to what was just written.
-                                        vm.flashSent("已发送 · 笔记已保存到列表")
+                                        // the window closes and the page says what
+                                        // happened to what was just written. The order
+                                        // is the point — so the receipt is *staged*
+                                        // here and raised by the shell once this
+                                        // window is gone, never while it is still up.
+                                        vm.stageFlash("已发送 · 笔记已保存到列表")
                                     }
                                     QuireViewModel.Compose.NewTask -> {
                                         vm.orgComposeTask(text)
-                                        vm.flashSent("已发送 · 任务已添加")
+                                        vm.stageFlash("已发送 · 任务已添加")
                                     }
                                     is QuireViewModel.Compose.Comment -> {
                                         vm.orgComment(t.parent, text)
-                                        vm.flashSent("已发送 · 评论已添加")
+                                        vm.stageFlash("已发送 · 评论已添加")
                                     }
                                     // Unreachable: the overlay is not composed for Closed.
                                     QuireViewModel.Compose.Closed -> Unit
                                 }
+                                // The window goes first: the draft is cleared — which is
+                                // what closes the composer — and the caret let go, so
+                                // the keyboard leaves with the window. The receipt is
+                                // raised after all that, on the page it wrote into.
                                 vm.orgClearDraft()
                                 focus.clearFocus()
                                 onDismiss()

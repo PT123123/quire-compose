@@ -18,6 +18,7 @@ import dev.quire.compose.ui.MarkdownText
 import dev.quire.compose.ui.ORG_TAB_NOTES
 import dev.quire.compose.ui.ORG_TAB_TASKS
 import dev.quire.compose.ui.OrgModel
+import dev.quire.compose.ui.StagedReceipt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1291,6 +1292,26 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     fun clearFlash() {
         flash = null
     }
+
+    /**
+     * The ➤'s receipt, waiting for the capture window to be gone.
+     *
+     * The ➤ writes first and closes the window second; the receipt waits for
+     * that second half, because the toast is the page saying what happened and
+     * a receipt drawn over the window that just sent is a receipt nobody reads.
+     */
+    private val stagedReceipt = StagedReceipt()
+
+    /** The ➤ was pressed: the receipt waits for the capture window to close. */
+    fun stageFlash(message: String) = stagedReceipt.stage(message)
+
+    /**
+     * The capture window is gone: the receipt may land now.
+     *
+     * The gate is the view model's own — the shell cannot take a receipt while
+     * the window is up, so it cannot take one early by mistake.
+     */
+    fun takeStagedFlash(): String? = stagedReceipt.take(orgCompose == Compose.Closed)
 
     // ─── the plumbing ───────────────────────────────────────────────────────
 

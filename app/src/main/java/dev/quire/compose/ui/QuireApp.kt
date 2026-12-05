@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -293,6 +296,26 @@ private fun Shell(view: View, vm: QuireViewModel) {
         CaptureOverlay(vm = vm, onDismiss = vm::orgCloseComposer)
     }
 
+    // The ➤'s receipt lands *after* the capture window is gone: the toast is the
+    // page saying what happened, so it is read against the list it wrote into. A
+    // receipt drawn over the window that just sent — and over the keyboard that
+    // leaves with it — is a receipt nobody reads.
+    //
+    // The keyboard's own inset is the truth about the keyboard: it reaches zero
+    // only once the keyboard has left. The wait is bounded, so a keyboard that
+    // never leaves cannot eat the receipt — it is shown late rather than not.
+    val imeInsets = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(vm.orgCompose) {
+        if (vm.orgCompose != QuireViewModel.Compose.Closed) return@LaunchedEffect
+        var waited = 0L
+        while (waited < RECEIPT_KEYBOARD_WAIT_MS && imeInsets.getBottom(density) > 0) {
+            delay(RECEIPT_KEYBOARD_POLL_MS)
+            waited += RECEIPT_KEYBOARD_POLL_MS
+        }
+        vm.takeStagedFlash()?.let { vm.flashSent(it) }
+    }
+
     // The ➤'s receipt: a sibling over the shell, the same layer the capture
     // overlay sits on. Not a snackbar on purpose — the one host is the 撤销 bar's,
     // and a receipt showing through it would cut an `Indefinite` offer short.
@@ -383,6 +406,12 @@ private fun Shell(view: View, vm: QuireViewModel) {
 
 /** How long the ➤'s receipt stays up — long enough to read, shorter than a 撤销's offer. */
 private val FLASH_MS = 3_000L
+
+/** How long the ➤ waits for the keyboard to leave before its receipt lands. */
+private val RECEIPT_KEYBOARD_WAIT_MS = 600L
+
+/** How often that wait looks at the keyboard's own inset. */
+private val RECEIPT_KEYBOARD_POLL_MS = 50L
 
 /**
  * The sent toast: a small plate over the page saying what the ➤ just did — the
