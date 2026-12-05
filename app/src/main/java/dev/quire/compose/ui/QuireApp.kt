@@ -147,7 +147,6 @@ private fun Shell(view: View, vm: QuireViewModel) {
     var blockMenuFor by remember { mutableStateOf<Long?>(null) }
     var pageMenuFor by remember { mutableStateOf<Long?>(null) }
     var renameFor by remember { mutableStateOf<Long?>(null) }
-    var deleteFor by remember { mutableStateOf<Long?>(null) }
     var settingsTab by remember { mutableStateOf(0) }
 
     // 收件箱 is home (ADR-0015): the app opens there, and it is where 任务 and the
@@ -364,7 +363,9 @@ private fun Shell(view: View, vm: QuireViewModel) {
             },
             onDelete = {
                 pageMenuFor = null
-                deleteFor = menuPage.id
+                // The delete happens now and the bar offers 撤销 — there is no
+                // question in front of it (ADR-0039).
+                vm.deletePage(menuPage.id)
             },
             vm = vm,
         )
@@ -384,22 +385,6 @@ private fun Shell(view: View, vm: QuireViewModel) {
         )
     } else if (renameFor != null) {
         LaunchedEffect(renameFor) { renameFor = null }
-    }
-
-    val deletePage = deleteFor?.let { id -> view.pages.firstOrNull { it.id == id } }
-    if (deletePage != null) {
-        ConfirmDialog(
-            title = "删除页面",
-            message = "「${deletePage.title.ifEmpty { "无标题" }}」" +
-                if (deletePage.hasChildren) "及其全部子页面都会被删除，无法撤销。" else "会被删除，无法撤销。",
-            onDismiss = { deleteFor = null },
-            onConfirm = {
-                vm.deletePage(deletePage.id)
-                deleteFor = null
-            },
-        )
-    } else if (deleteFor != null) {
-        LaunchedEffect(deleteFor) { deleteFor = null }
     }
 
 }

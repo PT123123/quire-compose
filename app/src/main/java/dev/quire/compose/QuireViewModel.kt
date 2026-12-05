@@ -18,6 +18,7 @@ import dev.quire.compose.ui.MarkdownText
 import dev.quire.compose.ui.ORG_TAB_NOTES
 import dev.quire.compose.ui.ORG_TAB_TASKS
 import dev.quire.compose.ui.OrgModel
+import dev.quire.compose.ui.PageTree
 import dev.quire.compose.ui.StagedReceipt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -184,8 +185,6 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     fun createPage(parent: Long?, title: String = "") = act { bridge.createPage(parent, title) }
 
     fun renamePage(page: Long, title: String) = act { bridge.renamePage(page, title) }
-
-    fun deletePage(page: Long) = act { bridge.deletePage(page) }
 
     fun toggleFavorite(page: Long) = act { bridge.toggleFavorite(page) }
 
@@ -1148,18 +1147,19 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
 
     // ─── the floating 撤销 bar ──────────────────────────────────────────────
     //
-    // Two shapes reach the bar. A **delete** is optimistic: the row is hidden at
+    // Three shapes reach the bar. A **delete** is optimistic: the row is hidden at
     // once and the real command waits out a window (ADR-0015), so its 撤销 drops a
-    // write that never happened. A **change already written** — ticking a task —
-    // has nothing to wait for, because the row has already moved, so its 撤销 is
-    // the inverse write. Both are owned *here* rather than by the screen that
-    // asked, which is what lets the bar survive leaving the page — the reference
-    // app keeps its pending delete the same way.
+    // write that never happened — a note, a task, or a whole page tree. A
+    // **change already written** — ticking a task — has nothing to wait for,
+    // because the row has already moved, so its 撤销 is the inverse write. All
+    // three are owned *here* rather than by the screen that asked, which is what
+    // lets the bar survive leaving the page — the reference app keeps its pending
+    // delete the same way.
     //
-    // One `token` counter serves both: it makes a timer safe (an undo, or a newer
-    // action that replaced the bar, leaves the old timer firing against a token
-    // that no longer matches), and it says which offer is the newest — which
-    // matters because one host draws one bar.
+    // One `token` counter serves all of them: it makes a timer safe (an undo, or a
+    // newer action that replaced the bar, leaves the old timer firing against a
+    // token that no longer matches), and it says which offer is the newest —
+    // which matters because one host draws one bar.
 
     /** A delete that has been hidden but not yet sent. */
     data class PendingDelete(
@@ -1211,6 +1211,79 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * A page tree that has been hidden but not yet deleted.
+     *
+     * The same shape as the organizer's pending delete (ADR-0015): the tree row
+     * goes at once, the real command waits out a window, and the bar's 撤销
+     * drops a write that never happened. That is the only way to undo a page
+     * deletion — `quire-core` has no restore for a deleted page — so this
+     * 撤销 is a delete that did not happen, not a delete put back.
+     */
+    data class PendingPageDelete(
+        val token: Long,
+        val id: Long,
+        val message: String,
+    )
+
+    var pendingPageDelete by mutableStateOf<PendingPageDelete?>(null)
+        private set
+
+    /**
+     * Delete a page and its whole subtree: the tree row goes at once, the bar
+     * offers 撤销, and the command only goes out when that window closes.
+     *
+     * **No question first.** The bar is the question — "你刚做了什么，怎么把它放回去" — and
+     * a dialog in front of it would ask the same thing twice, in the worse place:
+     * the dialog stops the delete from happening, and the bar is what lets the
+     * reader take it back.
+     */
+    fun deletePage(page: Long) {
+        pendingPageDelete?.let { commitPendingPageDelete(it.token) }
+        val pages = view?.pages ?: emptyList()
+        val hidden = PageTree.subtreeIds(pages, page)
+        // The last document stays. A library with no page has no home, and a
+        // delete that cannot be undone is not the place to find that out — the
+        // desktop refuses the same delete for the same reason.
+        if (pages.isNotEmpty() && hidden.size >= pages.size) {
+            error = "至少要保留一个页面"
+            return
+        }
+        val token = ++undoToken
+        pendingPageDelete = PendingPageDelete(
+            token = token,
+            id = page,
+            message = if (hidden.size > 1) {
+                "页面及其 ${hidden.size - 1} 个子页面已删除"
+            } else {
+                "页面已删除"
+            },
+        )
+        // The document that is on screen leaves with the tree: a reader must not
+        // keep reading a page that is already on its way out.
+        if (view?.activePage == page) {
+            val other = pages.firstOrNull { it.id != page && it.id !in hidden }
+            if (other != null) act { bridge.openPage(other.id) }
+        }
+        viewModelScope.launch {
+            delay(DELETE_UNDO_MS)
+            commitPendingPageDelete(token)
+        }
+    }
+
+    /** The bar's 撤销: the page was never deleted, so the tree still has it. */
+    fun undoPendingPageDelete() {
+        pendingPageDelete = null
+    }
+
+    /** The window closed (or a newer delete pushed this one out): send it. */
+    private fun commitPendingPageDelete(token: Long) {
+        val pending = pendingPageDelete ?: return
+        if (pending.token != token) return
+        pendingPageDelete = null
+        act { bridge.deletePage(pending.id) }
+    }
+
     /** A change that has been written, with the state its rows came from. */
     data class PendingChange(
         val token: Long,
@@ -1232,6 +1305,7 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
      */
     val undoBar: UndoBar?
         get() = listOfNotNull(
+            pendingPageDelete?.let { UndoBar(it.token, it.message, ::undoPendingPageDelete) },
             pendingDelete?.let { UndoBar(it.token, it.message, ::undoPendingDelete) },
             pendingChange?.let { UndoBar(it.token, it.message, ::undoPendingChange) },
         ).maxByOrNull { it.token }

@@ -125,7 +125,12 @@ fun Sidebar(
                 )
             }
 
-            val favorites = view.pages.filter { it.favorite }
+            // The page tree that is on its way out is gone from the drawer at
+            // once (ADR-0039): the delete happened, and the 撤销 bar is what
+            // takes it back — so the tree never shows a child whose parent is
+            // already deleted.
+            val hidden = vm.pendingPageDelete?.let { PageTree.subtreeIds(view.pages, it.id) } ?: emptySet()
+            val favorites = view.pages.filter { it.favorite && it.id !in hidden }
             if (favorites.isNotEmpty()) {
                 item(key = "favorites-header") { SectionHeader("收藏") }
                 items(favorites.size, key = { "fav-${favorites[it].id}" }) { index ->
@@ -140,15 +145,16 @@ fun Sidebar(
             }
 
             item(key = "pages-header") { SectionHeader("文档") }
+            val pages = view.pages.filter { it.id !in hidden }
             items(
-                view.pages.size,
+                pages.size,
                 // Index-qualified on purpose: a library whose pages came back
                 // from a merge with colliding ids would die in the slot table
                 // (`SlotTableKt.key`, length=0 index=-5) rather than draw, and the
                 // position is what makes the key unique whatever the ids are.
-                key = { index -> "page-${index}-${view.pages[index].id}" },
+                key = { index -> "page-${index}-${pages[index].id}" },
             ) { index ->
-                val page = view.pages[index]
+                val page = pages[index]
                 PageTreeRow(
                     page = page,
                     selected = activeDestination == DEST_PAGES && page.id == view.activePage,
@@ -158,7 +164,7 @@ fun Sidebar(
                 )
             }
 
-            val recents = recentRows(view)
+            val recents = recentRows(view, hidden)
             if (recents.isNotEmpty()) {
                 item(key = "recents-header") { SectionHeader("最近") }
                 items(recents.size, key = { "recent-${recents[it].first}" }) { index ->
@@ -331,10 +337,11 @@ private fun SectionHeader(label: String) {
 }
 
 /** The recents list, resolved against the rows we have titles for. */
-private fun recentRows(view: View): List<Pair<Long, String>> {
+private fun recentRows(view: View, hidden: Set<Long>): List<Pair<Long, String>> {
     val titles = view.pages.associate { it.id to it.title }
     return view.recents
         .filter { it != view.activePage }
+        .filter { it !in hidden }
         .mapNotNull { id -> titles[id]?.let { id to (it.ifEmpty { "无标题" }) } }
 }
 
