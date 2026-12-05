@@ -363,6 +363,9 @@ private fun Shell(view: View, vm: QuireViewModel) {
             },
             onDelete = {
                 pageMenuFor = null
+                // The drawer goes with the delete: the 撤销 bar is drawn on the
+                // page behind it, and a bar nobody can see is not an offer.
+                scope.launch { drawerState.close() }
                 // The delete happens now and the bar offers 撤销 — there is no
                 // question in front of it (ADR-0039).
                 vm.deletePage(menuPage.id)
