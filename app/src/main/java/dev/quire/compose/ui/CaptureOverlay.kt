@@ -323,8 +323,8 @@ private fun ToolKey(
 }
 
 /**
- * The tags in the field that the caret is currently *inside* a `#token` of, best
- * first — the reference app's suggestion list.
+ * The tags in the field that the caret is currently *inside* a `#token` of, most
+ * recently used first — the reference app's suggestion list.
  *
  * Empty unless the caret sits in a token with no space or second `#` after the
  * last one, which is what makes the list appear while a tag is being typed and
@@ -343,9 +343,22 @@ private fun tagSuggestions(field: TextFieldValue, catalog: OrgCatalog): List<Str
     if (typed.contains(' ') || typed.contains('#') || typed.contains('\n')) return emptyList()
 
     val prefix = typed.lowercase()
-    val pool = catalog.notes.flatMap { it.tags } + catalog.tasks.flatMap { it.tags }
-    return pool.distinct()
-        .filter { prefix.isEmpty() || it.lowercase().startsWith(prefix) }
+    // Most recently touched first: a tag ranks by the newest `edited` among the
+    // *live* notes and tasks that carry it, so the list opens on what the user
+    // is actually working with now instead of the catalog's storage order.
+    val recency = HashMap<String, Long>()
+    for (note in catalog.notes) {
+        if (note.deletedAt != null) continue
+        for (tag in note.tags) recency[tag] = maxOf(recency[tag] ?: 0L, note.edited)
+    }
+    for (task in catalog.tasks) {
+        if (task.deletedAt != null) continue
+        for (tag in task.tags) recency[tag] = maxOf(recency[tag] ?: 0L, task.edited)
+    }
+    return recency.entries
+        .filter { prefix.isEmpty() || it.key.lowercase().startsWith(prefix) }
+        .sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+        .map { it.key }
         .take(5)
 }
 

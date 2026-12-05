@@ -611,6 +611,10 @@ fun NotesPage(vm: QuireViewModel) {
                         // a *different* row moves the light instead. The long
                         // press is 多选's.
                         onClick = { vm.orgMarkNote(row.id) },
+                        // 点卡片上的一个 #标签 = 进入那个标签的筛选（同一个
+                        // orgPickTag，列表上方那排标签芯片用的也是它），而不是
+                        // 点亮/打开这张卡片本身。
+                        onTag = { vm.orgPickTag(it) },
                         onParent = { parent ->
                             // The reference app clears its filter before jumping:
                             // a parent the current search hides must not jump to a
@@ -909,6 +913,7 @@ fun TasksPage(vm: QuireViewModel) {
                             onToggle = { vm.orgToggleTaskDone(row.id, !row.done) },
                             onClick = { vm.orgSelectTask(row.id) },
                             onMenu = { vm.orgOpenTaskMenu(row.id) },
+                            onTag = { vm.orgPickTag(it) },
                             selecting = vm.orgSelecting,
                             selected = row.id in vm.orgSelection,
                             onSelect = { vm.orgToggleSelected(row.id) },
@@ -2380,6 +2385,8 @@ private fun TaskRowView(
     onToggle: () -> Unit,
     onClick: () -> Unit,
     onMenu: () -> Unit,
+    /** 点卡片上的一个 #标签 = 进入那个标签的筛选，而不是打开这条任务。 */
+    onTag: (String) -> Unit = {},
     /** 多选: the page is picking rows, so a tap toggles rather than opens. */
     selecting: Boolean = false,
     selected: Boolean = false,
@@ -2457,14 +2464,20 @@ private fun TaskRowView(
                     }
                     Spacer(Modifier.weight(1f))
                     if (row.tags.isNotEmpty()) {
-                        Text(
-                            text = row.tags.joinToString(" ") { "#$it" },
-                            style = QuireType.caption,
-                            color = colors.accentText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 140.dp),
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.widthIn(max = 140.dp).horizontalScroll(rememberScrollState()),
+                        ) {
+                            row.tags.forEach { tag ->
+                                Text(
+                                    text = "#$tag",
+                                    style = QuireType.caption,
+                                    color = colors.accentText,
+                                    maxLines = 1,
+                                    modifier = Modifier.clickable { onTag(tag) },
+                                )
+                            }
+                        }
                     }
                 }
             }

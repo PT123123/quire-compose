@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,6 +103,8 @@ internal fun NoteCardView(
     onClick: () -> Unit,
     onParent: (Long) -> Unit,
     onMenu: () -> Unit,
+    /** 点卡片上的一个 #标签 = 进入那个标签的筛选，而不是点亮/打开这张卡片。 */
+    onTag: (String) -> Unit = {},
     /** 多选: the page is picking notes, so a tap toggles rather than opens. */
     selecting: Boolean = false,
     selected: Boolean = false,
@@ -154,13 +157,23 @@ internal fun NoteCardView(
             // ordinary note rather than as a broken link.
             row.ref?.let { ref -> ParentPreviewRow(ref = ref, preview = preview, onOpen = onParent) }
             if (row.tags.isNotEmpty()) {
-                Text(
-                    text = row.tags.joinToString("  ") { OrgModel.tagLabel(it) },
-                    style = QuireType.caption.copy(fontSize = 13.sp),
-                    color = colors.accentText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // One tappable chip per tag rather than one dead string: a tap on
+                // a tag filters by it, and the child's own clickable wins over the
+                // card's gesture, so the card underneath stays the open verb.
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    row.tags.forEach { tag ->
+                        Text(
+                            text = OrgModel.tagLabel(tag),
+                            style = QuireType.caption.copy(fontSize = 13.sp),
+                            color = colors.accentText,
+                            maxLines = 1,
+                            modifier = Modifier.clickable { onTag(tag) },
+                        )
+                    }
+                }
             }
             Text(
                 text = row.whenText,
