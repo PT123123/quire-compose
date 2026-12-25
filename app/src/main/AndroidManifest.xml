@@ -34,6 +34,17 @@
          practice (the scan button reports the missing camera). -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- The sync engine's keep-alive. A cached process is exactly what ColorOS
+         freezes off the network — the phone's own loopback listener answered
+         while a LAN peer's connect timed out, and bringing the app forward
+         fixed it — so the process sits behind a data-sync foreground service
+         while the app exists. The notification permission is not requested:
+         a denied POST_NOTIFICATIONS hides the row from the drawer but does
+         not stop the service, which is the part that matters here. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -69,6 +80,14 @@
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="stateAlwaysHidden"
             android:theme="@style/zxing_CaptureTheme" />
+
+        <!-- The keep-alive: no logic, only the process's bucket. Started from
+             the Activity's own foreground (launch and return-to-front), never
+             from a background callback; see SyncKeepAlive. -->
+        <service
+            android:name=".SyncKeepAlive"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

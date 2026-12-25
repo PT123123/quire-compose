@@ -131,6 +131,12 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
             // out of here — as the `lastWifi` guard below turns the duplicate
             // into no second bridge call.
             val app = getApplication<Application>()
+            // The engine lives in this process. A cached process is what the
+            // OS freezes off the network, so hold it in the foreground-service
+            // bucket for as long as the session exists. Only called from a
+            // front-of-house moment (activity creation / onStart), never from
+            // the network callback below.
+            SyncKeepAlive.start(app)
             lastWifi = Network.isOnWifi(app)
             stopWatchingNetwork = Network.observe(app) { wifi ->
                 if (wifi == lastWifi) return@observe
@@ -161,6 +167,10 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
         if (front == foreground) return
         foreground = front
         if (front) {
+            // The keep-alive may have been stopped by Android's data-sync
+            // daily budget; coming back to the front is the allowed moment to
+            // ask for a fresh one.
+            SyncKeepAlive.start(getApplication())
             // Back in front after being away: whatever a peer pushed while the
             // phone was asleep is a round away, not a window away. Idempotent,
             // and gated on `opened` because `onStart` can beat the library.
@@ -1477,6 +1487,9 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
         // this is the last point at which we are still in a position to drop it.
         stopWatchingNetwork?.invoke()
         stopWatchingNetwork = null
+        // The session (and with it the engine) is going away; the keep-alive
+        // has nothing left to keep reachable.
+        SyncKeepAlive.stop(getApplication())
         if (!closed) {
             closed = true
             runBlocking(bridgeDispatcher) {

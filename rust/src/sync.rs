@@ -445,15 +445,48 @@ impl Session {
     }
 
     pub(crate) fn sync_peers(&self) -> Vec<PeerRecord> {
-        self.settings
+        let peers = self
+            .settings
             .get(KEY_PEERS)
             .and_then(|v| serde_json::from_str(v).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // A book can carry this phone's own id (a QR read from itself, an
+        // imported settings row, an older build that paired before the
+        // listener compared ids). Dialling it merges the workspace with
+        // itself, and its ApplyRemote refreshes last_seen, so the self-loop
+        // feeds itself forever. Every read goes through this filter.
+        let self_id = self.settings.get(KEY_DEVICE_ID).unwrap_or("");
+        quire_core::services::sync::engine::drop_self(peers, self_id)
     }
 
     fn sync_set_peers(&mut self, peers: &[PeerRecord]) -> Result<(), String> {
         let json = serde_json::to_string(peers).unwrap_or_else(|_| "[]".into());
         self.put_sync_setting(KEY_PEERS, &json)
+    }
+
+    /// The book after this device's own row and the dead rows are gone — the
+    /// startup repair. Reads the raw setting, because [`sync_peers`] already
+    /// filters the self row and a write is only needed when the stored list
+    /// itself actually shrinks.
+    fn sync_repair_book(&mut self) -> Result<(), String> {
+        let Some(raw) = self
+            .settings
+            .get(KEY_PEERS)
+            .and_then(|v| serde_json::from_str::<Vec<PeerRecord>>(v).ok())
+        else {
+            return Ok(());
+        };
+        let raw_len = raw.len();
+        let self_id = self.settings.get(KEY_DEVICE_ID).unwrap_or_default();
+        let now = quire_core::services::sync::engine::now_unix();
+        let kept = quire_core::services::sync::engine::prune_peers(
+            quire_core::services::sync::engine::drop_self(raw, &self_id),
+            now,
+        );
+        if kept.len() != raw_len {
+            self.sync_set_peers(&kept)?;
+        }
+        Ok(())
     }
 
     /// A sighting, or a pairing, of a device on the LAN. What the peer book
@@ -469,6 +502,12 @@ impl Session {
         paired: Option<bool>,
     ) -> Result<(), String> {
         if id.is_empty() {
+            return Ok(());
+        }
+        // This phone is not a peer. The discovery listener already drops its
+        // own beat, but a hello, a pair request or a QR read can still arrive
+        // carrying our id; recording it is exactly how the self-loop starts.
+        if self.settings.get(KEY_DEVICE_ID) == Some(id) {
             return Ok(());
         }
         let now = quire_core::services::sync::engine::now_unix();
@@ -637,6 +676,10 @@ impl Session {
     /// it must not be started. Idempotent.
     pub(crate) fn sync_ensure(&mut self) -> Result<(), String> {
         self.sync_ensure_identity()?;
+        // Before the engine starts, drop the rows the TTLs have killed and
+        // this phone's own id — a self row is a round that can only merge the
+        // workspace with itself, and its own last_seen keeps it dialable.
+        self.sync_repair_book()?;
         if self.sync.is_none() {
             self.sync = Some(Sync::start(self));
         }
@@ -758,57 +801,19 @@ impl Session {
         self.sync_send(Cmd::SyncWith(peer))
     }
 
-    /// The peers the auto-sync timer dials: the ones still announcing.
+    /// The peers a round dials: one row per address the book holds, freshest
+    /// first.
     ///
-    /// Three things have to hold for a peer to be a target, and each is a way a
-    /// background round would fail rather than be skipped:
-    ///
-    /// * not this device — a record is its own peer in some tables, and dialling
-    ///   yourself is a round that times out.
-    /// * an address — nothing to dial without one; the device announces again in
-    ///   4 s and the next round finds it.
-    /// * announcing recently — one that stopped announcing has stopped listening
-    ///   too, and `RECENT_ENOUGH_SECS` is the same window the page draws as 在线.
-    ///
-    /// There is no "paired" filter, and that is ADR-0029 rather than an omission:
-    /// a row only exists here at all because its announcement was heard, so
-    /// asking again whether it is trusted asks the same question twice.
-    ///
-    /// Returns the targets and, separately, the peers that were left out by
-    /// name. The timer drops them silently — nobody is waiting on a background
-    /// tick. The 刷新 button asks a different question with a different answer:
-    /// [`Session::peers_with_an_address`].
-    pub(crate) fn peers_due_for_a_round(&self) -> (Vec<PeerRecord>, Vec<String>) {
-        let now = quire_core::services::sync::engine::now_unix();
-        let me = self.sync_self_info().id;
-        let mut targets = Vec::new();
-        let mut absent = Vec::new();
-        for peer in self.sync_peers() {
-            let reachable = peer.id != me
-                && !peer.ip.is_empty()
-                && now.saturating_sub(peer.last_seen) < RECENT_ENOUGH_SECS;
-            if reachable {
-                targets.push(peer);
-            } else {
-                absent.push(if peer.name.is_empty() {
-                    peer.id
-                } else {
-                    peer.name
-                });
-            }
-        }
-        (targets, absent)
-    }
-
-    /// The peers the 刷新 button dials: one row per address the book holds,
-    /// freshest first.
-    ///
-    /// The press is the user's will, stated; the sixty-second announcing window
-    /// is the timer's caution, not the reader's. A device whose beats are
-    /// filtered — the case the multicast lock and the unicast hello each mend,
-    /// and neither perfectly — can sit with a perfectly good address and a
-    /// `last_seen` gone stale, and a 刷新 that answered 「暂时没有发现可同步的设备」
-    /// to that would be the one failure no amount of discovery work could reach.
+    /// Both the timer and the 刷新 press use this list. The timer applies
+    /// `auto_round_eligible` on top (a paired row for a week, a stranger only
+    /// while its hello is fresh); the press is the user's will, stated, and
+    /// dials every address. A device whose beats are filtered — the case the
+    /// multicast lock and the unicast hello each mend, and neither perfectly —
+    /// can sit with a perfectly good address and a `last_seen` gone stale, and
+    /// a round that skipped it would be the one failure no amount of discovery
+    /// work could reach. A backgrounded phone makes that the *normal* case:
+    /// the OS delivers its own beats but not an inbound push, so the pull is
+    /// the only direction left.
     /// So the manual round dials the address and lets the round itself say
     /// whether anything answered.
     ///
@@ -1205,11 +1210,18 @@ impl Session {
         let auto = self.sync_auto();
         let dirty = self.dirty_at.get();
         let write_due = dirty > 0 && now.saturating_sub(dirty) >= WRITE_KICK_SECS;
+        // The backstop cadence is the transport's, not a fixed minute: on
+        // Wi-Fi it is [`AGGRESSIVE_INTERVAL`], because a backgrounded phone
+        // cannot rely on the desktop's push reaching it (ColorOS cuts an app's
+        // inbound traffic a few seconds after Home — see `SyncKeepAlive`), so
+        // the phone has to *pull* the change. Off Wi-Fi the relaxed interval
+        // stands: a phone on mobile data is not the place to dial the LAN.
+        let cadence = self.sync_effective_interval().min(RECONCILE_SECS);
         let due = match self.sync.as_ref() {
             Some(s) => {
                 auto && !s.busy
                     && s.running()
-                    && (write_due || now.saturating_sub(s.last_auto) >= RECONCILE_SECS)
+                    && (write_due || now.saturating_sub(s.last_auto) >= cadence)
             }
             None => false,
         };
@@ -1219,23 +1231,21 @@ impl Session {
             }
             let was_write = write_due;
             self.dirty_at.set(0);
-            // A settled write goes to every address the book holds — the push
-            // this side owes the peer does not depend on the peer having spoken
-            // recently, and a filtered broadcast leaves the address fresh in the
-            // book while the device sits right there. What it *does* skip now is
-            // the book's dead rows — `auto_round_eligible` — because a week-gone
-            // address is a guess about an address DHCP may have reassigned, and
-            // every dead dial held the round's tail (the engine's rounds now run
-            // peers in parallel, so the cost of one bad row is its own thread,
-            // not the queue). The reconciliation keeps the announcing window.
-            let peers = if was_write {
-                self.peers_with_an_address()
-                    .into_iter()
-                    .filter(|p| quire_core::services::sync::engine::auto_round_eligible(p, now))
-                    .collect::<Vec<_>>()
-            } else {
-                self.peers_due_for_a_round().0
-            };
+            // Both kinds of round dial every *eligible address the book holds*,
+            // not just the peers still announcing. The write kick always did:
+            // the push this side owes does not depend on the peer having spoken
+            // recently. The reconciliation now does too, and that is what makes
+            // a backgrounded phone work — its own beats may be heard, but an
+            // inbound push to it is not delivered, so the pull must not wait for
+            // a `last_seen` it cannot refresh. `auto_round_eligible` is the
+            // bound: a paired row for a week, a stranger only while fresh, and
+            // the failure cooldown below keeps a dead address from being dialled
+            // every round.
+            let peers = self
+                .peers_with_an_address()
+                .into_iter()
+                .filter(|p| quire_core::services::sync::engine::auto_round_eligible(p, now))
+                .collect::<Vec<_>>();
             let retry_after = self
                 .sync
                 .as_ref()
@@ -1754,22 +1764,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// **A device in the peer book is a round's target, whatever `paired` says.**
-    ///
-    /// This is the shape of ADR-0029 stated as a test, at the one place it can be
-    /// reached without a socket: the row is written the way the engine writes it —
-    /// `sync_note_device` with `paired: true`, which is what `Job::Discovered`
-    /// does — and the rule is asked who it would dial. The old rule filtered on
-    /// `paired`, so the second half of this test (a row with the flag cleared,
-    /// which is what a peer book written by a *pre-ADR-0029* build contains) is the
-    /// case that used to be skipped and would have been left to the timeout sweep.
-    ///
-    /// It matters for the upgrade path rather than for a new install: a device
-    /// that paired months ago and has a stale `paired: false` row — a device that
-    /// was only ever discovered — would otherwise be invisible forever, because
-    /// nothing rewrites that flag any more.
+    /// **A paired address is a round's target even when its beats have stopped
+    /// arriving.** The timer dials every eligible address, not only the peers
+    /// inside the sixty-second announcing window: a backgrounded phone is the
+    /// case that made this necessary — the OS may deliver its own beats but not
+    /// an inbound push, so waiting for a fresh `last_seen` it cannot refresh
+    /// would leave the phone pulling nothing. The seven-day `PEER_STALE_SECS`
+    /// is the bound; a row older than that is a guess about an address DHCP may
+    /// have reassigned and is not dialled.
     #[test]
-    fn every_device_in_the_peer_book_is_a_rounds_candidate() {
+    fn a_stale_but_paired_address_is_still_dialled() {
         let dir = scratch("target-rule");
         let mut session = Session::open(dir.to_str().unwrap()).expect("open");
         let now = quire_core::services::sync::engine::now_unix();
@@ -1807,15 +1811,36 @@ mod tests {
                 Some(true),
             )
             .expect("record the departed device");
+        // A week of silence is the other side of the same rule: the row is
+        // still in the book (the page is also the record of what one has
+        // synced with), but the timer stops guessing its address.
+        session
+            .sync_note_device(
+                "dev-week-gone",
+                "Old PC",
+                "windows",
+                "192.168.1.6",
+                5878,
+                Some(true),
+            )
+            .expect("record the week-old row");
         let mut peers = session.sync_peers();
         for p in peers.iter_mut() {
             if p.id == "dev-gone" {
                 p.last_seen = now.saturating_sub(RECENT_ENOUGH_SECS + 60);
             }
+            if p.id == "dev-week-gone" {
+                p.last_seen =
+                    now.saturating_sub(quire_core::services::sync::engine::PEER_STALE_SECS + 60);
+            }
         }
         session.sync_set_peers(&peers).expect("write the book back");
 
-        let (targets, absent) = session.peers_due_for_a_round();
+        let targets: Vec<PeerRecord> = session
+            .peers_with_an_address()
+            .into_iter()
+            .filter(|p| quire_core::services::sync::engine::auto_round_eligible(p, now))
+            .collect();
         let ids: Vec<&str> = targets.iter().map(|p| p.id.as_str()).collect();
         assert!(
             ids.contains(&"dev-heard"),
@@ -1826,13 +1851,12 @@ mod tests {
             "a row an older build left unpaired is still a device, not a stranger: {ids:?}"
         );
         assert!(
-            !ids.contains(&"dev-gone"),
-            "a device that stopped announcing is not dialled — that is the timeout: {ids:?}"
+            ids.contains(&"dev-gone"),
+            "a paired address is dialled even when its beats stopped arriving: {ids:?}"
         );
-        assert_eq!(
-            absent,
-            vec!["Laptop".to_string()],
-            "and it is named: {absent:?}"
+        assert!(
+            !ids.contains(&"dev-week-gone"),
+            "a week of silence is the bound: {ids:?}"
         );
 
         // The manual half is a different question: the 刷新 press is the user's
@@ -1868,6 +1892,10 @@ mod tests {
         assert!(
             manual.contains(&"dev-gone"),
             "the manual round dials the address, stale or not: {manual:?}"
+        );
+        assert!(
+            manual.contains(&"dev-week-gone"),
+            "the press is the user's will, and the week-old address is still in the book: {manual:?}"
         );
         assert!(
             manual.contains(&"dev-heard"),

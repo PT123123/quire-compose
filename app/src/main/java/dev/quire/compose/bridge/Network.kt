@@ -50,9 +50,28 @@ object Network {
         return wifiNetwork(cm) != null
     }
 
-    /** Bind this app's future sockets to the physical Wi-Fi network for LAN sync. */
+    /**
+     * Bind this app's future sockets to the physical Wi-Fi network **only when
+     * the default route is a VPN that would otherwise capture the LAN**.
+     *
+     * The binding is process-wide: it also pins the sync server's listening
+     * socket to one `netId`. ColorOS cuts a backgrounded app's traffic on a
+     * socket pinned that way — the phone's own `127.0.0.1:5878` answered for
+     * about four seconds after Home, then every connect timed out, while the
+     * process was neither frozen nor stopped and the foreground service was
+     * still running. When Wi-Fi already is the default network there is
+     * nothing for the binding to fix, so leave the process unbound and let the
+     * listener live on every interface; the VPN case still takes the Wi-Fi
+     * path explicitly, which is the case this function exists for.
+     */
     fun bindProcessToLanWifi(context: Context) {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val active = cm.activeNetwork
+        val caps = active?.let(cm::getNetworkCapabilities)
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            cm.bindProcessToNetwork(null)
+            return
+        }
         cm.bindProcessToNetwork(wifiNetwork(cm))
     }
 

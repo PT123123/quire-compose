@@ -51,7 +51,15 @@ crate-type = ["cdylib", "rlib"]
 # in two seconds — a book of desktop generations on one address used to
 # grind the worker through a timeout per ghost row before the round the
 # user pressed for could finish.
-quire-core = { git = "https://github.com/PT123123/quire-core.git", rev = "3e8878e13ddbbee64cb56499b8acb90aafa8174a" }
+#
+# `c861813` (main, matching the desktop's pin) fixes the Windows half of the
+# pair: the inbound firewall rules cover every profile and stop at the local
+# subnet, WSAEACCES is named as a local firewall refusal, and `drop_self`
+# lets this shell keep its own row out of the peer book. The wire format is
+# untouched, so a phone on the previous rev still syncs with a desktop on
+# this one; the Android `.so` only needs the new helper and the clearer log
+# line.
+quire-core = { git = "https://github.com/PT123123/quire-core.git", rev = "c861813a3eabbadf47076d2669499720826718ee" }
 jni = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
