@@ -66,6 +66,10 @@ fun EditorScreen(
     val listState = rememberLazyListState()
     val numbers = remember(view.blocks) { numberedLabels(view.blocks) }
     val rowKey = remember(view.blocks) { blockRowKeys(view.blocks) }
+    // A `page` block draws the page it names, so it needs the tree's titles —
+    // the same list the drawer reads, remembered once. A rename comes back with
+    // the next view, and a block never holds a title of its own to go stale.
+    val pageTitles = remember(view.pages) { view.pages.associate { it.id to it.title } }
 
     // **No overscroll stretch on this list.** The stretch effect subcomposes the
     // list to draw its bounce, which walks a slot table it does not own; with the
@@ -102,6 +106,7 @@ fun EditorScreen(
             BlockRowView(
                 row = block,
                 numberLabel = numbers[block.id],
+                pageTitle = pageTitles::get,
                 editable = !view.locked,
                 pendingFocus = vm.pendingFocus == block.id,
                 onFocusConsumed = vm::consumeFocus,

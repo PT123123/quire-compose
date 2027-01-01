@@ -66,6 +66,8 @@ import dev.quire.compose.bridge.BlockRow
 fun BlockRowView(
     row: BlockRow,
     numberLabel: String?,
+    /** The tree's titles, for a `page` row to draw instead of its kind. */
+    pageTitle: (Long) -> String?,
     editable: Boolean,
     pendingFocus: Boolean,
     onFocusConsumed: () -> Unit,
@@ -129,6 +131,7 @@ fun BlockRowView(
             PlaceholderBody(
                 row = row,
                 modifier = Modifier.weight(1f),
+                pageTitle = pageTitle,
                 onOpenPage = onOpenPage,
                 onOpenUrl = onOpenUrl,
                 onOpenMenu = onOpenMenu,
@@ -256,7 +259,8 @@ private fun Gutter(
  * Rows this slice cannot edit yet — a table, a database, a picture — shown as
  * what they are rather than as an empty line.
  *
- * Two of them are doors. A `page` block opens the page it points at; an `embed`
+ * Two of them are doors. A `page` block opens the page it points at and draws
+ * that page's own title — the name the drawer shows, not its kind; an `embed`
  * card opens its address outside the app, which is exactly what the desktop's
  * card does and the only action an embed has (ADR-0023). Everything else says
  * its kind in the UI's language and leaves the content to the shell that can
@@ -268,13 +272,27 @@ private fun Gutter(
 private fun PlaceholderBody(
     row: BlockRow,
     modifier: Modifier,
+    pageTitle: (Long) -> String?,
     onOpenPage: (Long) -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenMenu: () -> Unit,
 ) {
     val colors = LocalQuireColors.current
     val target = row.pageRef ?: row.dbRef ?: row.attachment
-    val label = if (target != null) "${BlockKinds.label(row.kind)} #$target" else BlockKinds.label(row.kind)
+    // A 子页面 row names a page, and a page has a title: draw that instead of
+    // 「子页面 #12」, which asked the reader to keep an id catalogue in their
+    // head. The titles come from the same page list the drawer reads, so a
+    // rename is on the block the next frame the view lands. 无标题 follows the
+    // drawer's own convention; a ref that resolves to nothing — the page was
+    // deleted under the block — falls back to the kind label, which is still
+    // the honest answer.
+    val ref = row.pageRef
+    val label = when {
+        row.kind == "page" && ref != null ->
+            pageTitle(ref)?.ifBlank { "无标题" } ?: "子页面 #$ref"
+        target != null -> "${BlockKinds.label(row.kind)} #$target"
+        else -> BlockKinds.label(row.kind)
+    }
     val opensPage = row.pageRef != null
     val opensUrl = row.kind == "embed" && row.text.isNotBlank()
     val opens = opensPage || opensUrl

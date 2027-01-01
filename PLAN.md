@@ -267,6 +267,31 @@ here — the same gap every UI slice in this shell carries).
       The disposable board page was deleted afterwards and the original three
       pages remain. Commit `0a666cf`.
 
+## M2.96.1 · 装机反馈三则 — ✅
+
+The OPPO's owner answered the board install with three notes, two about chrome
+and one about the page tree:
+
+- [x] **笔记的卡片不再描边** — the note list cards, the detail page's body plate,
+      its edit field and the comment cards dropped their 1 dp rim; spacing
+      separates the rows and the lit/selected tint is the state. Done with the
+      board slice (`0a666cf`); the capture field's hairline stays (it separates
+      an input from the sheet, not a card from the page).
+- [x] **局域网同步不再常驻通知** — the `dataSync` foreground service, its
+      channel, `POST_NOTIFICATIONS` and the `FOREGROUND_SERVICE*` permissions
+      went; `MainActivity` deletes the retired channel. Same slice; recorded in
+      CHANGELOG's 同步 section.
+- [x] **子页面块直接显示标题** — a `page` block used to draw「子页面 #12」;
+      `EditorScreen` now hands `BlockRowView` the tree's titles (the drawer's
+      own list) and the placeholder draws the target page's title — 无标题 for
+      a blank one, the kind label for a ref that resolves to nothing.
+
+**Verified**: `:app:testDebugUnitTest` + `:app:assembleDebug` green; installed
+over USB on the OPPO (`adb install -r`, data kept); the 高性价比 page's two
+`page` blocks (refs 166/167) now read「健身basic ›」/「钱的作用 ›」on the device
+(was「子页面 #166/#167」); `dumpsys notification` shows no Quire record besides
+the deleted `quire-sync` channel.
+
 ## Next (not started)
 
 Slices in the order they are worth doing, each one a vertical cut the way M1 and
