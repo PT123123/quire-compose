@@ -1106,3 +1106,90 @@ fn a_peer_that_holds_a_library_is_not_mistaken_for_an_empty_one() {
         "an empty local library and an unreachable peer change nothing"
     );
 }
+
+/// The shared board crosses the bridge by intent: create a board, add page
+/// nodes, connect them, restyle the edge, move a node, then close/reopen and
+/// read the same rows from the persisted catalog. No node size or page title is
+/// stored in the board row.
+#[test]
+fn a_board_round_trips_through_the_bridge_and_the_database() {
+    let mut h = Harness::new("board-roundtrip");
+    let board_page = h.ok(r#"{"op":"createPage","title":"画板"}"#)["activePage"]
+        .as_u64()
+        .expect("board page id");
+    let target_a = h.ok(r#"{"op":"createPage","title":"需求"}"#)["activePage"]
+        .as_u64()
+        .expect("target A");
+    let target_b = h.ok(r#"{"op":"createPage","title":"发布"}"#)["activePage"]
+        .as_u64()
+        .expect("target B");
+    h.ok(&format!(r#"{{"op":"openPage","page":{board_page}}}"#));
+
+    let view = h.ok(&format!(r#"{{"op":"createBoard","page":{board_page}}}"#));
+    let board = view["board"]["uuid"].as_str().expect("board uuid").to_string();
+    let view = h.ok(&format!(
+        r#"{{"op":"boardAddNode","board":"{board}","page":{target_a},"shape":"diamond"}}"#
+    ));
+    let a_id = view["board"]["nodes"][0]["id"].as_str().expect("node A id").to_string();
+    assert_eq!(view["board"]["nodes"][0]["title"], Value::from("需求"));
+    assert_eq!(view["board"]["nodes"][0]["shape"], Value::from("diamond"));
+    assert!(view["board"]["nodes"][0].get("width").is_none());
+    assert!(view["board"]["nodes"][0].get("height").is_none());
+
+    let view = h.ok(&format!(
+        r#"{{"op":"boardAddNode","board":"{board}","page":{target_b},"shape":"circle"}}"#
+    ));
+    let b_id = view["board"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["page"] == Value::from(target_b))
+        .expect("node B")["id"]
+        .as_str()
+        .expect("node B id")
+        .to_string();
+
+    let view = h.ok(&format!(
+        r#"{{"op":"boardSetEdge","board":"{board}","from":"{a_id}","to":"{b_id}","dashed":true,"arrow":true}}"#
+    ));
+    assert_eq!(view["board"]["edges"][0]["dashed"], Value::from(true));
+    assert_eq!(view["board"]["edges"][0]["arrow"], Value::from(true));
+
+    let view = h.ok(&format!(
+        r#"{{"op":"boardMoveNode","board":"{board}","node":"{a_id}","col":1,"row":1}}"#
+    ));
+    let moved = view["board"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == Value::from(a_id.as_str()))
+        .unwrap();
+    assert_eq!(moved["col"], Value::from(1));
+    assert_eq!(moved["row"], Value::from(1));
+
+    // Another attempt to use the same target page is refused without growing
+    // the board: core keeps one node per target page.
+    let duplicate = h.err(&format!(
+        r#"{{"op":"boardAddNode","board":"{board}","page":{target_a},"shape":"rectangle"}}"#
+    ));
+    assert!(duplicate.contains("画板操作没有生效"), "{duplicate}");
+
+    h.ok(r#"{"op":"flush"}"#);
+    h.reopen();
+    let view = h.ok(&format!(r#"{{"op":"openPage","page":{board_page}}}"#));
+    assert_eq!(view["board"]["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(view["board"]["edges"].as_array().unwrap().len(), 1);
+    assert_eq!(view["board"]["edges"][0]["to"], Value::from(b_id.as_str()));
+    assert_eq!(
+        view["board"]["nodes"][0]["rev"].is_null(),
+        true,
+        "the projection deliberately omits sync revisions"
+    );
+
+    // The node can be removed and the edge cascades out of the projected board.
+    let view = h.ok(&format!(
+        r#"{{"op":"boardRemoveNode","board":"{board}","node":"{a_id}"}}"#
+    ));
+    assert_eq!(view["board"]["nodes"].as_array().unwrap().len(), 1);
+    assert!(view["board"]["edges"].as_array().unwrap().is_empty());
+}

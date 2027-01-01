@@ -105,6 +105,13 @@ Two slices, end to end: **the document** and **the organizer**.
   from the core's own byte offsets. A 链接卡片 is a door: tapping it opens its
   address in the system browser (ADR-0023).
 
+**页面画板（与桌面共用的 core 行）。** 有画板的页面默认打开画板；文档页标题下
+的「＋ 画板」创建它，有画板的页可在本机切回文档。「添加页面」把页面加成固定大小
+的方形/圆形/菱形节点，点选后拖动吸附网格；「连线」后点目标节点建立关系，
+虚线/箭头独立切换；点空白处选边，选中节点后「打开页面」跳转。节点和边由
+`quire-core` 的 `boards/board_nodes/board_edges` 持久化并按 UUID/修订同步，
+Compose 只拥有固定 dp 尺寸和绘制。
+
 **SPEC §四十一's 收件箱 and 任务**, reached from the drawer as two separate pages.
 **收件箱 is home**: the app opens there, and the back gesture returns there from
 either of the other two destinations rather than leaving the app.

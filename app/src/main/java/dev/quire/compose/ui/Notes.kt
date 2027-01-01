@@ -2,7 +2,6 @@ package dev.quire.compose.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -134,15 +133,13 @@ internal fun NoteCardView(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 3.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected || lit) colors.surfaceSelected else colors.card)
-            .border(
-                1.dp,
-                if (selected || lit) colors.accent else colors.plateBorder,
-                RoundedCornerShape(12.dp),
-            )
+            // 与任务列表一致：去掉常驻卡片边框，靠留白分行；
+            // 选中/点亮时铺一层圆角底色作为状态反馈。
+            .then(if (selected || lit) {
+                Modifier.clip(RoundedCornerShape(Radius.md)).background(colors.surfaceSelected)
+            } else Modifier)
             .then(gesture)
-            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -472,7 +469,6 @@ private fun NoteBodyPlate(row: OrgModel.NoteRow, onEdit: () -> Unit) {
             }
             .clip(RoundedCornerShape(Radius.lg))
             .background(colors.card)
-            .border(1.dp, colors.plateBorder, RoundedCornerShape(Radius.lg))
             .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
@@ -499,8 +495,8 @@ private fun NoteBodyPlate(row: OrgModel.NoteRow, onEdit: () -> Unit) {
  * The note's body while 编辑 is on: the same field the capture sheet draws,
  * seeded with the note, with the markdown keys under it.
  *
- * The field is the reading plate with a caret in it — same radius, same fill,
- * same hairline — so switching modes moves the border not at all.
+ * The field is the reading plate with a caret in it — same radius, same fill —
+ * so switching modes moves nothing.
  *
  * The text is local while it is being typed and mirrored into the view model on
  * every keystroke, so 完成 on the bar reads the last character even though the
@@ -532,7 +528,6 @@ private fun NoteBodyEditor(row: OrgModel.NoteRow, vm: QuireViewModel) {
                 .focusRequester(focus)
                 .clip(RoundedCornerShape(Radius.lg))
                 .background(colors.card)
-                .border(1.dp, colors.plateBorder, RoundedCornerShape(Radius.lg))
                 .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.md),
         )
         MarkdownToolbar(field = field, onEdit = { field = it })
@@ -575,7 +570,6 @@ private fun NoteCommentsSection(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Radius.md))
                     .background(colors.card)
-                    .border(1.dp, colors.plateBorder, RoundedCornerShape(Radius.md))
                     .clickable { vm.orgSelectNote(comment.id) }
                     .padding(start = Spacing.md, end = 4.dp, top = Spacing.sm, bottom = Spacing.sm),
                 verticalAlignment = Alignment.Top,

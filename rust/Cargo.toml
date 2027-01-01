@@ -59,7 +59,7 @@ crate-type = ["cdylib", "rlib"]
 # untouched, so a phone on the previous rev still syncs with a desktop on
 # this one; the Android `.so` only needs the new helper and the clearer log
 # line.
-quire-core = { git = "https://github.com/PT123123/quire-core.git", rev = "c861813a3eabbadf47076d2669499720826718ee" }
+quire-core = { git = "https://github.com/PT123123/quire-core.git", rev = "aa647359985ce7708f5f806ddb1fc4885f6e25ce" }
 jni = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -1,7 +1,6 @@
 package dev.quire.compose
 
-import android.Manifest
-import android.content.pm.PackageManager
+import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,10 +13,11 @@ import dev.quire.compose.ui.QuireApp
 /**
  * The only Activity.
  *
- * It owns three things: edge-to-edge drawing (Compose paints the whole window,
+ * It owns four things: edge-to-edge drawing (Compose paints the whole window,
  * including behind the system bars), the foreground signal the debounced writer
- * needs, and nothing else — the session belongs to [QuireViewModel], which
- * outlives a configuration change.
+ * needs, one line of housekeeping for the retired sync-notification channel,
+ * and nothing else — the session belongs to [QuireViewModel], which outlives a
+ * configuration change.
  */
 class MainActivity : ComponentActivity() {
 
@@ -30,19 +30,13 @@ class MainActivity : ComponentActivity() {
         // Bind first so a VPN default route cannot capture them before the
         // physical Wi-Fi callback arrives.
         Network.bindProcessToLanWifi(this)
-        // The keep-alive's notification is what makes the foreground service
-        // *perceptible*. ColorOS logged the app as a "non perceptible fgs app"
-        // and cut its network a few seconds after Home while POST_NOTIFICATIONS
-        // was denied; granting it does not by itself restore inbound connects
-        // (the engine's Wi-Fi pull cadence is the other half), but it is the
-        // state the system is designed to treat as a real foreground service.
-        // Asking here costs one system dialog on Android 13+; a denial only
-        // hides the row, it does not take the service or sync away.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        // 0.6.29 created this channel for the LAN-sync foreground service. The
+        // service is gone (the notification was permanent and the OEM cut the
+        // background network anyway), but a channel outlives the code that made
+        // it and would sit in this app's notification settings forever.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java)
+                ?.deleteNotificationChannel("quire-sync")
         }
         setContent { QuireApp(vm) }
     }

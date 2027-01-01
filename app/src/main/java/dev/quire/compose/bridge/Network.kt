@@ -58,8 +58,7 @@ object Network {
      * socket to one `netId`. ColorOS cuts a backgrounded app's traffic on a
      * socket pinned that way — the phone's own `127.0.0.1:5878` answered for
      * about four seconds after Home, then every connect timed out, while the
-     * process was neither frozen nor stopped and the foreground service was
-     * still running. When Wi-Fi already is the default network there is
+     * process was neither frozen nor stopped. When Wi-Fi already is the default network there is
      * nothing for the binding to fix, so leave the process unbound and let the
      * listener live on every interface; the VPN case still takes the Wi-Fi
      * path explicitly, which is the case this function exists for.

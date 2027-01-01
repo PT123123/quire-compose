@@ -190,6 +190,26 @@ private fun PageHeader(view: View, vm: QuireViewModel) {
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.fillMaxWidth(),
         )
+        if (pageId != null) {
+            val hasBoard = view.board != null
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                val shape = RoundedCornerShape(7.dp)
+                Text(
+                    text = if (hasBoard) "返回画板" else "＋ 画板",
+                    style = QuireType.caption,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .clip(shape)
+                        .clickable(enabled = !view.locked || hasBoard) {
+                            if (hasBoard) vm.showBoard() else vm.createBoard(pageId)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+            }
+        }
     }
 }
 

@@ -537,7 +537,7 @@ private fun SyncSettings(sync: SyncState, name: String, onName: (String) -> Unit
 
         if (sync.auto) {
             Text(
-                text = "改动后即时推送 · 后台每 60 秒对账一次",
+                text = "改动后即时推送 · Wi-Fi 上每 10 秒对账一次",
                 style = QuireType.caption,
                 color = colors.textMuted,
             )

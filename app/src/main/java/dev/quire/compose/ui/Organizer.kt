@@ -2405,15 +2405,13 @@ private fun TaskRowView(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 3.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected || row.selected) colors.surfaceSelected else colors.card)
-            .border(
-                1.dp,
-                if (selected || row.selected) colors.accent else colors.cardBorder,
-                RoundedCornerShape(12.dp),
-            )
+            // 无框：每行前面的复选框已经把条目分开，不需要再画卡片边和分割线。
+            // 只有选中态才铺一层圆角底色，多选时仍能看清选中了哪几行。
+            .then(if (selected || row.selected) {
+                Modifier.clip(RoundedCornerShape(Radius.md)).background(colors.surfaceSelected)
+            } else Modifier)
             .then(gesture)
-            .padding(start = Spacing.sm, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = Spacing.sm, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // In 多选 the box in front is the *selection*, not the task's own state: a

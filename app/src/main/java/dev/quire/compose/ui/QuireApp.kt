@@ -281,7 +281,11 @@ private fun Shell(view: View, vm: QuireViewModel) {
                     Area.Notes -> NotesPage(vm = vm)
                     Area.Tasks -> TasksPage(vm = vm)
                     Area.Settings -> SettingsPage(view = view, vm = vm, selectedTab = settingsTab, onTabSelected = { settingsTab = it })
-                    Area.Pages -> EditorScreen(view = view, vm = vm, onBlockMenu = { blockMenuFor = it })
+                    Area.Pages -> if (view.board != null && !vm.boardShowDocument) {
+                        BoardScreen(view = view, vm = vm)
+                    } else {
+                        EditorScreen(view = view, vm = vm, onBlockMenu = { blockMenuFor = it })
+                    }
                 }
             }
         }

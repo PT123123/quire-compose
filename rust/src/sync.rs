@@ -59,7 +59,8 @@ use quire_core::services::sync::engine::{
 };
 use quire_core::services::sync::merge::{merge, MergeCtx};
 use quire_core::services::sync::model::{
-    SAttachment, SBlock, SNote, SPage, STask, STaskList, SyncSnapshot,
+    SAttachment, SBlock, SBoard, SBoardEdge, SBoardNode, SNote, SPage, STask, STaskList,
+    SyncSnapshot,
 };
 use quire_core::services::sync::{DISCOVERY_PORT, SYNC_PORT};
 
@@ -1349,6 +1350,13 @@ impl Session {
         snap.device = me.name;
         snap.pages = state.pages.iter().map(SPage::from).collect();
         snap.blocks = state.blocks.iter().map(SBlock::from).collect();
+        for board in &state.boards {
+            snap.boards.push(SBoard::from(board));
+            snap.board_nodes
+                .extend(board.nodes.iter().map(SBoardNode::from));
+            snap.board_edges
+                .extend(board.edges.iter().map(SBoardEdge::from));
+        }
         snap.attachments = attachments.iter().map(SAttachment::from).collect();
         // Empty by the gate — and *correctly* empty, which is the whole point of
         // refusing a library that has any: the merge must never see this device
@@ -1415,11 +1423,17 @@ impl Session {
         // with the library and this device is the newcomer.
         let remote_rows = remote.pages.len()
             + remote.blocks.len()
+            + remote.boards.len()
+            + remote.board_nodes.len()
+            + remote.board_edges.len()
             + remote.notes.len()
             + remote.tasks.len()
             + remote.lists.len();
         let local_rows = local.pages.len()
             + local.blocks.len()
+            + local.boards.len()
+            + local.board_nodes.len()
+            + local.board_edges.len()
             + local.notes.len()
             + local.tasks.len()
             + local.lists.len();
@@ -1523,6 +1537,7 @@ impl Session {
         let mut base = self.repo.load().map_err(|e| e.to_string())?;
         base.pages = merged.pages.iter().map(SPage::to_core).collect();
         base.blocks = merged.blocks.iter().map(SBlock::to_core).collect();
+        base.boards = merged.board_rows();
         self.repo.replace_all(&base).map_err(|e| e.to_string())?;
 
         // The organizer is not part of a `PersistedState` — a bulk replace leaves
@@ -1569,6 +1584,12 @@ fn same_snapshot_rows(left: &SyncSnapshot, right: &SyncSnapshot) -> bool {
     right.pages.sort_by_key(|row| row.id);
     left.blocks.sort_by_key(|row| row.id);
     right.blocks.sort_by_key(|row| row.id);
+    left.boards.sort_by(|a, b| a.uuid.cmp(&b.uuid));
+    right.boards.sort_by(|a, b| a.uuid.cmp(&b.uuid));
+    left.board_nodes.sort_by(|a, b| a.uuid.cmp(&b.uuid));
+    right.board_nodes.sort_by(|a, b| a.uuid.cmp(&b.uuid));
+    left.board_edges.sort_by(|a, b| a.uuid.cmp(&b.uuid));
+    right.board_edges.sort_by(|a, b| a.uuid.cmp(&b.uuid));
     left.attachments.sort_by_key(|row| row.id);
     right.attachments.sort_by_key(|row| row.id);
     left.databases.sort_by_key(|row| row.id);

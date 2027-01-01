@@ -63,6 +63,41 @@ data class BlockRow(
         )
 }
 
+/**
+ * One page-linked board node. Its UUID is the stable identity the core catalog
+ * and sync merge use; [page] is the target page, resolved to [title] at export
+ * time. A `null` title means that page was deleted and the node is dangling.
+ */
+data class BoardNodeRow(
+    val id: String,
+    val page: Long,
+    val title: String?,
+    /** `rectangle` | `circle` | `diamond`. No width/height is stored. */
+    val shape: String,
+    val col: Int,
+    val row: Int,
+)
+
+/** One directed relationship between two board-node UUIDs. */
+data class BoardEdgeRow(
+    val id: String,
+    val from: String,
+    val to: String,
+    val dashed: Boolean,
+    val arrow: Boolean,
+)
+
+/**
+ * The open page's board. It exists exactly when the core has a board row for
+ * that page; the Kotlin canvas chooses the fixed dp sizes and draws it.
+ */
+data class BoardView(
+    val uuid: String,
+    val page: Long,
+    val nodes: List<BoardNodeRow>,
+    val edges: List<BoardEdgeRow>,
+)
+
 data class View(
     val pages: List<PageRow>,
     val blocks: List<BlockRow>,
@@ -70,6 +105,8 @@ data class View(
     val title: String,
     val icon: String,
     val locked: Boolean,
+    /** The active page's core board, or null for an ordinary document page. */
+    val board: BoardView?,
     val theme: String,
     /**
      * 收件箱's 启动时自动弹出输入框 — the library's `notes.auto_input` row, sent by
@@ -299,6 +336,7 @@ private fun parseView(json: JSONObject): View = View(
     title = json.optString("title"),
     icon = json.optString("icon"),
     locked = json.optBoolean("locked"),
+    board = json.optJSONObject("board")?.let(::parseBoard),
     theme = json.optString("theme", "midnight"),
     autoInput = json.optBoolean("autoInput", true),
     recents = json.getJSONArray("recents").longs(),
@@ -342,6 +380,30 @@ private fun parseBlock(json: JSONObject) = BlockRow(
     attachment = json.longOrNull("attachment"),
     imgPercent = json.optInt("imgPercent", 100),
     marks = json.getJSONArray("marks").mapObjects(::parseMark),
+)
+
+private fun parseBoard(json: JSONObject) = BoardView(
+    uuid = json.optString("uuid"),
+    page = json.optLong("page"),
+    nodes = json.getJSONArray("nodes").mapObjects(::parseBoardNode),
+    edges = json.getJSONArray("edges").mapObjects(::parseBoardEdge),
+)
+
+private fun parseBoardNode(json: JSONObject) = BoardNodeRow(
+    id = json.optString("id"),
+    page = json.optLong("page"),
+    title = if (json.isNull("title")) null else json.optString("title"),
+    shape = json.optString("shape", "rectangle"),
+    col = json.optInt("col"),
+    row = json.optInt("row"),
+)
+
+private fun parseBoardEdge(json: JSONObject) = BoardEdgeRow(
+    id = json.optString("id"),
+    from = json.optString("from"),
+    to = json.optString("to"),
+    dashed = json.optBoolean("dashed"),
+    arrow = json.optBoolean("arrow", true),
 )
 
 private fun parseMark(json: JSONObject) = MarkRow(

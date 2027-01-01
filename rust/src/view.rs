@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use quire_core::core::organizer::OrganizerCatalog;
+use quire_core::core::board::{BoardCatalog, BoardShape};
 use quire_core::core::types::ColorKind;
 use quire_core::core::{Block, BlockId, Document, PageId};
 
@@ -81,6 +82,40 @@ pub struct BlockRow {
     pub marks: Vec<MarkRow>,
 }
 
+/// The open page's board, as the Compose canvas draws it. Shape sizes are not
+/// here: Kotlin owns the fixed dp sizes exactly as GPUI owns its fixed px sizes.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardView {
+    pub uuid: String,
+    pub page: u64,
+    pub nodes: Vec<BoardNodeRow>,
+    pub edges: Vec<BoardEdgeRow>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardNodeRow {
+    pub id: String,
+    pub page: u64,
+    /// Absent when the target page was deleted; the node stays as a visible
+    /// dangling link, so the UI can draw it and offer deletion.
+    pub title: Option<String>,
+    pub shape: String,
+    pub col: u32,
+    pub row: u32,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardEdgeRow {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub dashed: bool,
+    pub arrow: bool,
+}
+
 /// The whole of what the UI redraws, sent with every structural reply.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -91,6 +126,10 @@ pub struct View {
     pub title: String,
     pub icon: String,
     pub locked: bool,
+    /// The active page's board when it owns one. `None` means the page is an
+    /// ordinary document; a board created by the desktop therefore arrives
+    /// here with no local flag and opens as a board automatically.
+    pub board: Option<BoardView>,
     pub theme: String,
     /// 收件箱's 启动时自动弹出输入框 — the shared `notes.auto_input` settings row,
     /// sent so the shell can decide whether arriving at 笔记 opens the capture
@@ -123,6 +162,52 @@ pub struct View {
     /// own block rather than fields beside `theme`, because 同步 is a destination
     /// with a screen of its own.
     pub sync: SyncView,
+}
+
+/// Project one page's board. The target titles are resolved from the page tree
+/// at export time so a rename immediately changes the text drawn in the node;
+/// a page that vanished is carried as `title: None`, never as an empty title
+/// mistaken for an unnamed page.
+pub fn active_board(
+    ws: &Workspace,
+    boards: &BoardCatalog,
+    page: Option<PageId>,
+) -> Option<BoardView> {
+    let board = boards.board_for_page(page?)?;
+    Some(BoardView {
+        uuid: board.uuid.clone(),
+        page: board.page.0,
+        nodes: board
+            .nodes
+            .iter()
+            .map(|node| BoardNodeRow {
+                id: node.uuid.clone(),
+                page: node.page.0,
+                title: ws
+                    .contains(node.page)
+                    .then(|| ws.title_of(node.page).to_owned()),
+                shape: match node.shape {
+                    BoardShape::Rectangle => "rectangle",
+                    BoardShape::Circle => "circle",
+                    BoardShape::Diamond => "diamond",
+                }
+                .to_owned(),
+                col: node.col,
+                row: node.row,
+            })
+            .collect(),
+        edges: board
+            .edges
+            .iter()
+            .map(|edge| BoardEdgeRow {
+                id: edge.uuid.clone(),
+                from: edge.from.clone(),
+                to: edge.to.clone(),
+                dashed: edge.dashed,
+                arrow: edge.arrow,
+            })
+            .collect(),
+    })
 }
 
 /// The organizer's catalog as the wire carries it. Not a mirror of the core's

@@ -239,6 +239,31 @@ the two new ones) and `:app:assembleDebug` green.
 **Not verified (honest)**: the two panels' hand-off on a real device (no emulator
 here — the same gap every UI slice in this shell carries).
 
+## M2.96 · 页面画板（core schema v31 / snapshot v5）— ✅
+
+- [x] Shared model in `quire-core::core::board`: UUID board/node/edge rows,
+      page-linked nodes, fixed shape enum, grid slots, edge style bits. No
+      rendered dimensions are stored; Compose owns fixed dp and GPUI owns fixed
+      px.
+- [x] `boards/board_nodes/board_edges` migration plus repository load/apply/
+      replace_all and owner-page/node-edge cascades. Node target page is a
+      deliberate dangling reference, not an FK.
+- [x] Sync snapshot v5 carries the three collections; core merges them by UUID
+      and revision, remaps owner/target pages through page renumbering, and
+      drops rows whose owner/endpoints did not survive.
+- [x] `rust/src/session.rs` + `bridge/Model.kt` + `Bridge.kt`: create board,
+      add/remove/move/reshape nodes, add/remove/restyle edges, active-board
+      projection with target titles.
+- [x] `ui/Board.kt`: fixed dp canvas drawing (edges first, shapes/text on top),
+      tap to select, drag to snap one grid step, connect/select target, edge
+      dashed/arrow toggles, delete, page picker, 打开页面 and local document
+      toggle. `QuireApp` picks the board when the core row exists.
+- [x] Verified: bridge host tests 25 lib + 39 requests (including persisted board
+      round-trip and no stored width/height); JVM tests including
+      `BoardModelTest`; `:app:assembleDebug` with cargo-ndk arm64 certificate.
+      Not installed on a physical device yet, so touch/drag feel and visual
+      density remain unverified.
+
 ## Next (not started)
 
 Slices in the order they are worth doing, each one a vertical cut the way M1 and

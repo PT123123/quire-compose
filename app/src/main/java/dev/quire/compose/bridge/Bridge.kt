@@ -89,6 +89,46 @@ class Bridge(private val handle: Long) {
 
     fun outdentList(block: Long): Reply = send("outdentList", "block" to block)
 
+    // ─── shared page boards ────────────────────────────────────────────────
+    //
+    // Node/edge ids are the UUIDs core minted. Shapes are the short stable
+    // strings (`rectangle` / `circle` / `diamond`); no width or height crosses
+    // this boundary because neither core nor SQLite stores one.
+
+    fun createBoard(page: Long): Reply = send("createBoard", "page" to page)
+
+    fun deleteBoard(board: String): Reply = send("deleteBoard", "board" to board)
+
+    fun boardAddNode(board: String, page: Long, shape: String): Reply =
+        send("boardAddNode", "board" to board, "page" to page, "shape" to shape)
+
+    fun boardRemoveNode(board: String, node: String): Reply =
+        send("boardRemoveNode", "board" to board, "node" to node)
+
+    fun boardMoveNode(board: String, node: String, col: Int, row: Int): Reply =
+        send("boardMoveNode", "board" to board, "node" to node, "col" to col, "row" to row)
+
+    fun boardSetShape(board: String, node: String, shape: String): Reply =
+        send("boardSetShape", "board" to board, "node" to node, "shape" to shape)
+
+    fun boardSetEdge(
+        board: String,
+        from: String,
+        to: String,
+        dashed: Boolean,
+        arrow: Boolean,
+    ): Reply = send(
+        "boardSetEdge",
+        "board" to board,
+        "from" to from,
+        "to" to to,
+        "dashed" to dashed,
+        "arrow" to arrow,
+    )
+
+    fun boardRemoveEdge(board: String, edge: String): Reply =
+        send("boardRemoveEdge", "board" to board, "edge" to edge)
+
     // ─── SPEC §四十一: notes and tasks ──────────────────────────────────────
     //
     // Every one of these answers with the whole view, because an organizer edit

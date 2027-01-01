@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use quire_core::core::command::{self, Command};
 use quire_core::core::{
+    board::{BoardCatalog, BoardShape},
     Block, BlockId, BlockKind, Change, Document, History, Page, PageFont, PageId, Repository,
 };
 use quire_core::services::persistence::PersistenceService;
@@ -171,6 +172,51 @@ pub enum Request {
     },
     OutdentList {
         block: u64,
+    },
+
+    // ─── shared page boards ─────────────────────────────────────────────────
+    //
+    // The bridge exposes core's catalog operations by intent, not by leaking
+    // Change rows. Nodes/edges are addressed by the UUIDs the catalog minted;
+    // the UI never sees a numeric row id or a persisted width/height.
+    CreateBoard {
+        page: u64,
+    },
+    DeleteBoard {
+        board: String,
+    },
+    BoardAddNode {
+        board: String,
+        page: u64,
+        shape: String,
+    },
+    BoardRemoveNode {
+        board: String,
+        node: String,
+    },
+    BoardMoveNode {
+        board: String,
+        node: String,
+        col: u32,
+        row: u32,
+    },
+    BoardSetShape {
+        board: String,
+        node: String,
+        shape: String,
+    },
+    BoardSetEdge {
+        board: String,
+        from: String,
+        to: String,
+        #[serde(default)]
+        dashed: bool,
+        #[serde(default)]
+        arrow: bool,
+    },
+    BoardRemoveEdge {
+        board: String,
+        edge: String,
     },
     Undo,
     Redo,
@@ -457,6 +503,9 @@ pub struct Session {
     /// it — `Command::Update*` is handed the row *before* and the row *after*, and
     /// only the owner of the catalog has the first of those.
     pub(crate) org: Organizer,
+    /// Shared page boards, loaded whole and mutated only through the core
+    /// catalog so the bridge cannot drift from the desktop's invariants.
+    pub(crate) boards: BoardCatalog,
     pub(crate) settings: Settings,
     pub(crate) active: Option<PageId>,
     pub(crate) theme: String,
@@ -547,6 +596,7 @@ impl Session {
         let persistence =
             PersistenceService::with_default_clock(repo.clone()).with_database_snapshots(&repo);
 
+        let boards = BoardCatalog::from_persisted(state.boards.clone());
         let mut session = Session {
             repo,
             persistence,
@@ -554,6 +604,7 @@ impl Session {
             hist: History::default(),
             ws,
             org,
+            boards,
             settings,
             active,
             theme,
@@ -574,6 +625,7 @@ impl Session {
         // order neither against the peer's.
         let device = session.sync_self_info().id;
         session.org.set_device(&device);
+        session.boards.set_device(&device);
         Ok(session)
     }
 
@@ -624,6 +676,9 @@ impl Session {
         let (mut org, _org_notice) = Organizer::load(&self.repo);
         org.set_device(&device);
         self.org = org;
+        let board_device = self.boards.device().to_string();
+        self.boards = BoardCatalog::from_persisted(state.boards);
+        self.boards.set_device(&board_device);
 
         self.hist = History::default();
         self.can_undo = false;
@@ -665,6 +720,7 @@ impl Session {
             title: active.map(|p| view::title(&self.ws, p)).unwrap_or_default(),
             icon: active.and_then(|p| self.ws.get(p)).map(|r| r.icon.clone()).unwrap_or_default(),
             locked: active.map(|p| self.ws.is_locked(p)).unwrap_or(false),
+            board: view::active_board(&self.ws, &self.boards, active),
             theme: self.theme.clone(),
             auto_input: self.auto_input(),
             recents: self.recents.iter().map(|p| p.0).collect(),
@@ -750,6 +806,81 @@ impl Session {
             }
             Request::OutdentList { block } => {
                 self.block_command(block, |id| Command::OutdentList { id }, false)
+            }
+            Request::CreateBoard { page } => self.board_create(PageId(page)),
+            Request::DeleteBoard { board } => {
+                if self.board_locked(&board) {
+                    Err("this page is read-only".into())
+                } else {
+                    self.board_op(|boards, _| boards.delete_board(&board))
+                }
+            }
+            Request::BoardAddNode { board, page, shape } => {
+                if self.board_locked(&board) {
+                    Err("this page is read-only".into())
+                } else if !self.ws.contains(PageId(page)) {
+                    Err(format!("no such page: {page}"))
+                } else {
+                    let shape = BoardShape::try_from_str(&shape)
+                        .ok_or_else(|| format!("unknown board shape: {shape}"))?;
+                    self.board_op(|boards, now| {
+                        boards.add_node(&board, PageId(page), shape, None, now)
+                    })
+                }
+            }
+            Request::BoardRemoveNode { board, node } => {
+                if self.board_locked(&board) {
+                    Err("this page is read-only".into())
+                } else {
+                    self.board_op(|boards, _| boards.remove_node(&board, &node))
+                }
+            }
+            Request::BoardMoveNode {
+                board,
+                node,
+                col,
+                row,
+            } => {
+                if self.board_locked(&board) {
+                    Err("this page is read-only".into())
+                } else {
+                    self.board_op(|boards, now| boards.move_node(&board, &node, col, row, now))
+                }
+            }
+            Request::BoardSetShape {
+                board,
+                node,
+                shape,
+            } => {
+                if self.board_locked(&board) {
+                    Err("this page is read-only".into())
+                } else {
+                    let shape = BoardShape::try_from_str(&shape)
+                        .ok_or_else(|| format!("unknown board shape: {shape}"))?;
+                    self.board_op(|boards, now| boards.set_shape(&board, &node, shape, now))
+                }
+            }
+            Request::BoardSetEdge {
+                board,
+                from,
+                to,
+                dashed,
+                arrow,
+            } => {
+                if self.board_locked(&board) {
+                    Err("this page is read-only".into())
+                } else {
+                    self.board_op(|boards, now| {
+                        boards.set_edge(&board, &from, &to, dashed, arrow, now)
+                    })
+                }
+            }
+            Request::BoardRemoveEdge { board, edge } => {
+                if self.board_locked(&board) {
+                    Err("this page is read-only".into())
+                } else {
+                    self.board_op(|boards, _| boards.remove_edge(&board, &edge))
+                }
             }
             Request::Undo => self.walk_history(true),
             Request::Redo => self.walk_history(false),
@@ -958,6 +1089,36 @@ impl Session {
         Ok(Outcome::Full)
     }
 
+    fn board_locked(&self, board: &str) -> bool {
+        self.boards
+            .board(board)
+            .is_some_and(|board| self.ws.is_locked(board.page))
+    }
+
+    fn board_op(
+        &mut self,
+        op: impl FnOnce(&mut BoardCatalog, i64) -> Option<Vec<Change>>,
+    ) -> Result<Outcome, String> {
+        let changes = op(&mut self.boards, crate::org::now_millis())
+            .ok_or_else(|| "画板操作没有生效".to_string())?;
+        self.record(changes);
+        self.touch_dirty();
+        Ok(Outcome::Full)
+    }
+
+    fn board_create(&mut self, page: PageId) -> Result<Outcome, String> {
+        if !self.ws.contains(page) {
+            return Err(format!("no such page: {}", page.0));
+        }
+        if self.ws.is_locked(page) {
+            return Err("this page is read-only".into());
+        }
+        if self.boards.has_board_for_page(page) {
+            return Ok(Outcome::Full);
+        }
+        self.board_op(|boards, now| boards.create_board(page, now))
+    }
+
     /// Stamp [Session::dirty_at]: a content write just landed, and the auto-sync
     /// timer is entitled to push it ahead of its window.
     fn touch_dirty(&self) {
@@ -1150,6 +1311,9 @@ impl Session {
         self.apply_now(vec![Change::PageDeleted { id: page }])?;
         for id in &gone {
             self.doc.drop_page(*id);
+            if let Some(board) = self.boards.board_for_page(*id).map(|board| board.uuid.clone()) {
+                self.boards.delete_board(&board);
+            }
         }
         self.recents.retain(|p| !gone.contains(p));
         if self.active.map(|a| gone.contains(&a)).unwrap_or(false) {

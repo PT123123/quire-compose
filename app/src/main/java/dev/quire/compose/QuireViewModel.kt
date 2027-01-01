@@ -54,6 +54,15 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     var view by mutableStateOf<View?>(null)
         private set
 
+    /**
+     * The board page is open on this device but the reader asked for its
+     * document half (the blocks still exist; board data is an extra row, not a
+     * replacement for the page's blocks). Local-only view state: the board
+     * itself and every node/edge are in core and travel by sync.
+     */
+    var boardShowDocument by mutableStateOf(false)
+        private set
+
     /** The last failure, shown as a bar; cleared by the next successful call. */
     var error by mutableStateOf<String?>(null)
         private set
@@ -131,12 +140,6 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
             // out of here — as the `lastWifi` guard below turns the duplicate
             // into no second bridge call.
             val app = getApplication<Application>()
-            // The engine lives in this process. A cached process is what the
-            // OS freezes off the network, so hold it in the foreground-service
-            // bucket for as long as the session exists. Only called from a
-            // front-of-house moment (activity creation / onStart), never from
-            // the network callback below.
-            SyncKeepAlive.start(app)
             lastWifi = Network.isOnWifi(app)
             stopWatchingNetwork = Network.observe(app) { wifi ->
                 if (wifi == lastWifi) return@observe
@@ -167,10 +170,6 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
         if (front == foreground) return
         foreground = front
         if (front) {
-            // The keep-alive may have been stopped by Android's data-sync
-            // daily budget; coming back to the front is the allowed moment to
-            // ask for a fresh one.
-            SyncKeepAlive.start(getApplication())
             // Back in front after being away: whatever a peer pushed while the
             // phone was asleep is a round away, not a window away. Idempotent,
             // and gated on `opened` because `onStart` can beat the library.
@@ -238,6 +237,44 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     fun indentList(block: Long) = act { bridge.indentList(block) }
 
     fun outdentList(block: Long) = act { bridge.outdentList(block) }
+
+    // ─── shared page boards ────────────────────────────────────────────────
+
+    fun createBoard(page: Long) = act { bridge.createBoard(page) }
+
+    fun deleteBoard(board: String) = act { bridge.deleteBoard(board) }
+
+    fun boardAddNode(board: String, page: Long, shape: String = "rectangle") =
+        act { bridge.boardAddNode(board, page, shape) }
+
+    fun boardRemoveNode(board: String, node: String) = act { bridge.boardRemoveNode(board, node) }
+
+    fun boardMoveNode(board: String, node: String, col: Int, row: Int) =
+        act { bridge.boardMoveNode(board, node, col, row) }
+
+    fun boardSetShape(board: String, node: String, shape: String) =
+        act { bridge.boardSetShape(board, node, shape) }
+
+    fun boardSetEdge(
+        board: String,
+        from: String,
+        to: String,
+        dashed: Boolean,
+        arrow: Boolean,
+    ) = act { bridge.boardSetEdge(board, from, to, dashed, arrow) }
+
+    fun boardRemoveEdge(board: String, edge: String) =
+        act { bridge.boardRemoveEdge(board, edge) }
+
+    /** Show the board of the open page again (the default when it has one). */
+    fun showBoard() {
+        boardShowDocument = false
+    }
+
+    /** Show the document body of a board page on this device only. */
+    fun showBoardDocument() {
+        boardShowDocument = true
+    }
 
     // ─── links ──────────────────────────────────────────────────────────────
     //
@@ -1455,7 +1492,11 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
     private fun apply(reply: Reply) {
         when (reply) {
             is Reply.Updated -> {
+                val previousPage = view?.activePage
                 view = reply.view
+                if (previousPage != reply.view.activePage || reply.view.board == null) {
+                    boardShowDocument = false
+                }
                 error = null
                 adoptNotice(reply.view.notice)
             }
@@ -1487,9 +1528,6 @@ class QuireViewModel(application: Application) : AndroidViewModel(application) {
         // this is the last point at which we are still in a position to drop it.
         stopWatchingNetwork?.invoke()
         stopWatchingNetwork = null
-        // The session (and with it the engine) is going away; the keep-alive
-        // has nothing left to keep reachable.
-        SyncKeepAlive.stop(getApplication())
         if (!closed) {
             closed = true
             runBlocking(bridgeDispatcher) {
