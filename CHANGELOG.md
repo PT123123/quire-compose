@@ -10,8 +10,8 @@
 
 ### 验证
 
-- `rust`: `cargo test --lib`（25 项）与 `cargo test --test session_test`（39 项，含画板往返）全绿；`:app:testDebugUnitTest`（含 `BoardModelTest`）全绿；`:app:assembleDebug` 成功，Rust `cargo ndk` 为 arm64-v8a 编入新 bridge。
-- 仍未安装到设备；画布手势的真人反馈待在机子上确认。
+- `rust`: `cargo test --lib`（25 项）与 `cargo test --test session_test`（39 项，含画板往返）全绿；`:app:testDebugUnitTest`（含 `BoardModelTest`）全绿；`:app:assembleDebug` 成功，Rust `cargo ndk` 为 arm64-v8a 编入新 bridge，依赖已切到已发布的 `quire-core` `aa64735`。
+- 已通过 USB 连着的 OPPO PHZ110 以 `adb install -r` 覆盖安装（保留 `firstInstallTime` 数据），版本仍为 0.6.31。手机实机验证：新页面标题下出现「＋ 画板」，创建空画板 SVG/文字正常；添加「高性价比」和「钱的作用」两节点；选中节点变圆形并连线；点中边后「虚线」变高亮，线确实变为虚线。验收用的「无标题」画板页随后已删除，原 3 个页面仍在。
 
 ## Unreleased — 同步：Wi-Fi 上主动拉，自己的旧记录不再当对端
 

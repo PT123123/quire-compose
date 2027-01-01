@@ -260,9 +260,12 @@ here — the same gap every UI slice in this shell carries).
       toggle. `QuireApp` picks the board when the core row exists.
 - [x] Verified: bridge host tests 25 lib + 39 requests (including persisted board
       round-trip and no stored width/height); JVM tests including
-      `BoardModelTest`; `:app:assembleDebug` with cargo-ndk arm64 certificate.
-      Not installed on a physical device yet, so touch/drag feel and visual
-      density remain unverified.
+      `BoardModelTest`; `:app:assembleDebug` with cargo-ndk arm64; core pinned
+      to pushed `aa64735`. Installed with `adb install -r` on the USB OPPO
+      PHZ110 (0.6.31) and checked on the device: create board, add two page
+      nodes, select/reshape a node, connect, select the edge, toggle dashed.
+      The disposable board page was deleted afterwards and the original three
+      pages remain. Commit `0a666cf`.
 
 ## Next (not started)
 
